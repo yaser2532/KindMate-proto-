@@ -1,0 +1,777 @@
+/* KindMate Progressive 3D Motion & Responsive Polish Layer (fx.css)
+ * Strictly scoped under html[data-fx] with no @layer so cascade is predictable.
+ * Animates transform & opacity (and variables feeding them) only.
+ */
+
+:root {
+  --fx-glass-bg: rgba(255, 255, 255, 0.72);
+  --fx-glass-border: rgba(178, 121, 76, 0.38);
+  --fx-glow: rgba(237, 196, 151, 0.45);
+  --fx-depth-1: 0 6px 16px -6px rgba(60, 29, 17, 0.16);
+  --fx-depth-2: 0 14px 32px -10px rgba(60, 29, 17, 0.22);
+  --fx-depth-3: 0 22px 46px -12px rgba(60, 29, 17, 0.28);
+  --fx-grid-line: rgba(178, 121, 76, 0.14);
+}
+
+html.dark,
+html[data-theme="dark"] {
+  --fx-glass-bg: rgba(60, 29, 17, 0.72);
+  --fx-glass-border: rgba(237, 196, 151, 0.28);
+  --fx-glow: rgba(237, 196, 151, 0.22);
+  --fx-depth-1: 0 6px 18px -6px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(237, 196, 151, 0.2);
+  --fx-depth-2: 0 16px 36px -10px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(237, 196, 151, 0.24);
+  --fx-depth-3: 0 24px 52px -12px rgba(0, 0, 0, 0.72), 0 0 28px -8px rgba(237, 196, 151, 0.22);
+  --fx-grid-line: rgba(237, 196, 151, 0.12);
+}
+
+@property --fx-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+/* Global pause on hidden tab or off-screen observer */
+html.fx-doc-hidden [class*="fx-"],
+html[data-fx] .fx-offscreen,
+html[data-fx] .fx-offscreen * {
+  animation-play-state: paused !important;
+}
+
+/* Respect reduced motion and off tier unconditionally */
+html[data-fx="off"] .fx-scene,
+html[data-fx="off"] .fx-marquee-wrap {
+  animation: none !important;
+}
+
+html[data-fx="off"] .fx-clay-layer,
+html[data-fx="off"] .fx-chip-float,
+html[data-fx="off"] .fx-wa-float {
+  animation: none !important;
+  transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-fx] .fx-reveal,
+  html[data-fx] .fx-clay,
+  html[data-fx] .fx-chip-float,
+  html[data-fx] .fx-marquee-track,
+  html[data-fx] .fx-ticket,
+  html[data-fx] .fx-stamp,
+  html[data-fx] .fx-confetti-piece,
+  html[data-fx] .fx-wa-float {
+    animation: none !important;
+    transition: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+/* ---------------- E1: Hero Depth Scene ---------------- */
+html[data-fx] .fx-hero-wrap {
+  position: relative;
+  perspective: 900px;
+  container-type: inline-size;
+  overflow: hidden;
+  border-radius: 26px;
+}
+
+html[data-fx] .fx-hero-back {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+  transform: translate3d(
+    calc(var(--fx-px, 0px) * 0.3),
+    calc(var(--fx-py, 0px) * 0.3 + var(--fx-scroll-y, 0px) * 0.25),
+    -40px
+  );
+}
+
+html[data-fx] .fx-orb {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+html[data-fx] .fx-orb-a {
+  width: clamp(160px, 32cqi, 280px);
+  height: clamp(160px, 32cqi, 280px);
+  top: -40px;
+  right: -30px;
+  background: radial-gradient(circle, var(--fx-glow) 0%, transparent 70%);
+}
+
+html[data-fx] .fx-orb-b {
+  width: clamp(140px, 28cqi, 240px);
+  height: clamp(140px, 28cqi, 240px);
+  bottom: -40px;
+  left: -20px;
+  background: radial-gradient(circle, var(--orb-2) 0%, transparent 72%);
+}
+
+html[data-fx] .fx-floor-grid {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  bottom: -24px;
+  height: 150px;
+  background-image:
+    repeating-linear-gradient(90deg, var(--fx-grid-line) 0 1px, transparent 1px 36px),
+    repeating-linear-gradient(0deg, var(--fx-grid-line) 0 1px, transparent 1px 36px);
+  transform: rotateX(62deg);
+  transform-origin: center bottom;
+  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.85) 10%, transparent 92%);
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.85) 10%, transparent 92%);
+}
+
+html[data-fx] .fx-hero-content {
+  position: relative;
+  z-index: 2;
+}
+
+html[data-fx] .fx-hero-mid {
+  position: relative;
+  transform: translate3d(
+    calc(var(--fx-px, 0px) * 0.6),
+    calc(var(--fx-py, 0px) * 0.6 + var(--fx-scroll-y, 0px) * 0.5),
+    16px
+  );
+}
+
+html[data-fx] .fx-clay-cluster {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(8px, 2.5vw, 14px);
+  margin-top: 10px;
+  pointer-events: none;
+}
+
+html[data-fx] .fx-clay-item {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+html[data-fx] .fx-clay-svg {
+  width: clamp(30px, 6vw, 40px);
+  height: clamp(30px, 6vw, 40px);
+  display: block;
+}
+
+html[data-fx] .fx-contact-shadow {
+  width: 24px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(34, 14, 6, 0.28);
+  margin-top: 2px;
+  transform: scale(1);
+}
+
+html[data-fx="full"] .fx-clay-item:nth-child(1) .fx-clay-svg { animation: fx-clay-bob 6.5s ease-in-out infinite; }
+html[data-fx="full"] .fx-clay-item:nth-child(2) .fx-clay-svg { animation: fx-clay-bob 7.4s ease-in-out -1.4s infinite; }
+html[data-fx="full"] .fx-clay-item:nth-child(3) .fx-clay-svg { animation: fx-clay-bob 8.2s ease-in-out -2.8s infinite; }
+html[data-fx="full"] .fx-clay-item:nth-child(4) .fx-clay-svg { animation: fx-clay-bob 6.9s ease-in-out -4.1s infinite; }
+html[data-fx="full"] .fx-clay-item:nth-child(5) .fx-clay-svg { animation: fx-clay-bob 8.8s ease-in-out -5.2s infinite; }
+
+@keyframes fx-clay-bob {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  50% { transform: translate3d(0, -6px, 0) rotate(3deg); }
+}
+
+html[data-fx] .fx-hero-front {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  pointer-events: none;
+  transform: translate3d(
+    calc(var(--fx-px, 0px) * 1),
+    calc(var(--fx-py, 0px) * 1 + var(--fx-scroll-y, 0px) * 0.8),
+    32px
+  );
+}
+
+html[data-fx] .fx-glass-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background-color: var(--fx-glass-bg);
+  border: 1px solid var(--fx-glass-border);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: var(--fx-depth-1);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+html[data-fx="full"] .fx-chip-float:nth-child(1) { animation: fx-clay-bob 7s ease-in-out infinite; }
+html[data-fx="full"] .fx-chip-float:nth-child(2) { animation: fx-clay-bob 8s ease-in-out -2s infinite; }
+html[data-fx="full"] .fx-chip-float:nth-child(3) { animation: fx-clay-bob 7.5s ease-in-out -3.5s infinite; }
+
+@media (max-height: 599px), (orientation: landscape) and (max-width: 900px) {
+  html[data-fx] .fx-clay-cluster,
+  html[data-fx] .fx-floor-grid {
+    display: none;
+  }
+  html[data-fx] .fx-hero-wrap {
+    padding: 16px !important;
+  }
+  html[data-fx] .km-hero-3d-frame {
+    max-width: 240px;
+  }
+}
+
+/* ---------------- E11 Spotlight + E2 3D Service Cards ---------------- */
+html[data-fx] .fx-cards-perspective {
+  perspective: 1000px;
+  container-type: inline-size;
+}
+
+html[data-fx] .fx-card-3d {
+  position: relative;
+  transform-style: preserve-3d;
+  transform: perspective(1000px) rotateX(var(--fx-rx, 0deg)) rotateY(var(--fx-ry, 0deg));
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+}
+
+html[data-fx].fx-active .fx-card-3d {
+  will-change: transform;
+}
+
+html[data-fx] .fx-card-3d .km-service-media {
+  transform: translateZ(16px);
+}
+
+html[data-fx] .fx-card-flat {
+  transform: translateZ(0);
+}
+
+html[data-fx="full"] .fx-spotlight::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    280px circle at var(--fx-x, 50%) var(--fx-y, 50%),
+    var(--fx-glow),
+    transparent 68%
+  );
+  transition: opacity 180ms ease;
+  z-index: 3;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-fx="full"] .fx-spotlight:hover::after {
+    opacity: 0.45;
+  }
+}
+
+/* Touch press feedback & ripple */
+html[data-fx] .fx-card-3d:active {
+  transform: scale(0.98) rotateX(3deg);
+  transition-duration: 120ms;
+}
+
+html[data-fx] .fx-ripple-dot {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--fx-glow);
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(0);
+  opacity: 0.55;
+  animation: fx-ripple-out 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  z-index: 4;
+}
+
+@keyframes fx-ripple-out {
+  to {
+    transform: translate(-50%, -50%) scale(11);
+    opacity: 0;
+  }
+}
+
+/* Animated conic border on selected / keyboard focus-within */
+html[data-fx="full"] .fx-card-3d:focus-within,
+html[data-fx="full"] .fx-card-3d[data-selected="true"] {
+  border-color: transparent;
+}
+
+html[data-fx="full"] .fx-card-3d:focus-within::before,
+html[data-fx="full"] .fx-card-3d[data-selected="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--fx-angle, 0deg),
+    var(--caramel),
+    var(--gold),
+    var(--ivory),
+    var(--caramel)
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: fx-spin-border 3.5s linear infinite;
+  z-index: 4;
+}
+
+@keyframes fx-spin-border {
+  to {
+    --fx-angle: 360deg;
+  }
+}
+
+/* ---------------- E3: Scroll-Driven 3D Reveals ---------------- */
+@keyframes fx-scroll-reveal {
+  from {
+    opacity: 0;
+    transform: perspective(900px) rotateX(10deg) translateY(28px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(900px) rotateX(0deg) translateY(0) scale(1);
+  }
+}
+
+@keyframes fx-hero-scroll-par {
+  from { --fx-scroll-y: 0px; }
+  to { --fx-scroll-y: -36px; }
+}
+
+@supports (animation-timeline: view()) {
+  html[data-fx="full"] .fx-reveal,
+  html[data-fx="lite"] .fx-reveal {
+    animation-name: fx-scroll-reveal;
+    animation-duration: 1ms;
+    animation-fill-mode: both;
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    animation-timeline: view();
+    animation-range: entry 0% entry 40%;
+  }
+
+  html[data-fx="full"] .fx-hero-scroll {
+    animation-name: fx-hero-scroll-par;
+    animation-duration: 1ms;
+    animation-fill-mode: both;
+    animation-timeline: scroll();
+    animation-range: 0px 420px;
+  }
+}
+
+@supports not (animation-timeline: view()) {
+  html[data-fx="full"].fx-has-io .fx-reveal,
+  html[data-fx="lite"].fx-has-io .fx-reveal {
+    opacity: 0;
+    transform: perspective(900px) rotateX(10deg) translateY(28px) scale(0.97);
+    transition: opacity 420ms cubic-bezier(0.16, 1, 0.3, 1), transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  html[data-fx="full"].fx-has-io .fx-reveal.fx-in,
+  html[data-fx="lite"].fx-has-io .fx-reveal.fx-in {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------------- E4: Isometric How-It-Works Path ---------------- */
+html[data-fx] .fx-iso-grid {
+  position: relative;
+  perspective: 1000px;
+}
+
+html[data-fx="full"] .fx-iso-tile {
+  position: relative;
+  transform-style: preserve-3d;
+}
+
+html[data-fx="full"] .fx-iso-plate {
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+  background: linear-gradient(135deg, var(--bg-surface), var(--bg-surface-subtle));
+  border: 1px solid var(--fx-glass-border);
+  box-shadow: var(--fx-depth-2);
+  transform: perspective(800px) rotateX(55deg) rotateZ(-35deg) scale(0.76);
+  transform-origin: center center;
+  opacity: 0.42;
+  pointer-events: none;
+  transition: transform 380ms cubic-bezier(0.16, 1, 0.3, 1);
+  z-index: 0;
+}
+
+html[data-fx="full"] .fx-iso-tile.fx-in .fx-iso-plate {
+  transform: perspective(800px) rotateX(55deg) rotateZ(-35deg) translateZ(14px) scale(0.78);
+}
+
+html[data-fx="full"] .fx-iso-overlay {
+  position: relative;
+  z-index: 1;
+  transform: translateZ(0);
+}
+
+@media (max-width: 359px) {
+  html[data-fx="full"] .fx-iso-plate {
+    display: none;
+  }
+}
+
+/* ---------------- E5: Tactile Sheen Sweep (Hover-only) ---------------- */
+html[data-fx] .km-btn-primary {
+  overflow: hidden;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-fx="full"] .km-btn-primary::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.24) 50%, transparent 70%);
+    transform: translateX(-110%);
+    transition: transform 480ms cubic-bezier(0.16, 1, 0.3, 1);
+    pointer-events: none;
+  }
+
+  html[data-fx="full"] .km-btn-primary:hover:not(:disabled)::after {
+    transform: translateX(110%);
+  }
+}
+
+/* ---------------- E6: Marquee Strip ---------------- */
+html[data-fx] .fx-marquee-wrap {
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid var(--fx-glass-border);
+  background-color: var(--fx-glass-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  padding-block: 10px;
+}
+
+html[data-fx] .fx-marquee-track {
+  display: flex;
+  width: max-content;
+  gap: 32px;
+}
+
+html[data-fx="full"] .fx-marquee-track {
+  animation: fx-marquee-scroll 22s linear infinite;
+}
+
+html[data-fx="lite"] .fx-marquee-track,
+html[data-fx="off"] .fx-marquee-track {
+  animation: none;
+  width: 100%;
+  justify-content: center;
+}
+
+html[data-fx="lite"] .fx-marquee-dup,
+html[data-fx="off"] .fx-marquee-dup {
+  display: none;
+}
+
+html[data-fx] .fx-marquee-item {
+  white-space: nowrap;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  padding-inline: 12px;
+}
+
+@keyframes fx-marquee-scroll {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
+}
+
+/* ---------------- E7: Confirmation Celebration (#/done) ---------------- */
+html[data-fx="full"] .fx-ticket {
+  transform-origin: center left;
+  animation: fx-ticket-enter 600ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+html[data-fx="lite"] .fx-ticket {
+  animation: fx-ticket-lite 320ms ease both;
+}
+
+@keyframes fx-ticket-enter {
+  from {
+    opacity: 0;
+    transform: perspective(1000px) rotateY(-70deg) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1000px) rotateY(0deg) scale(1);
+  }
+}
+
+@keyframes fx-ticket-lite {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+html[data-fx] .fx-stamp {
+  display: inline-block;
+  padding: 4px 10px;
+  border: 2px solid var(--success-border);
+  border-radius: 8px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--success-text);
+  background: var(--success-bg);
+}
+
+html[data-fx="full"] .fx-stamp {
+  animation: fx-stamp-press 420ms cubic-bezier(0.16, 1, 0.3, 1) 240ms both;
+}
+
+@keyframes fx-stamp-press {
+  from {
+    opacity: 0;
+    transform: scale(1.4) rotate(-6deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(-3deg);
+  }
+}
+
+.fx-confetti-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 80;
+}
+
+.fx-confetti-piece {
+  position: absolute;
+  top: 22%;
+  left: 50%;
+  width: 9px;
+  height: 14px;
+  border-radius: 2px;
+  animation: fx-confetti-fall 2200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes fx-confetti-fall {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--fx-cx, 0px), var(--fx-cy, 220px), 0) rotate(var(--fx-cr, 320deg));
+  }
+}
+
+/* ---------------- E8: Calm Form Micro-Interactions ---------------- */
+html[data-fx] .km-field:focus-within .km-input,
+html[data-fx] .km-field:focus-within .km-textarea,
+html[data-fx] .km-field:focus-within .km-select {
+  transform: translateY(-2px);
+}
+
+html[data-fx] .fx-pill-steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 18px;
+}
+
+html[data-fx] .fx-pill-step {
+  padding: 6px 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface-subtle);
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  transition: transform 180ms ease, background-color 180ms ease, color 180ms ease, border-color 180ms ease;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html[data-fx] .fx-pill-step[data-active="true"] {
+  background-color: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  border-color: var(--caramel);
+  transform: translateY(-1px);
+  box-shadow: 0 3px 0 0 var(--btn-primary-bevel);
+}
+
+html[data-fx] .fx-valid-check {
+  display: inline-flex;
+  align-items: center;
+  color: var(--success-text);
+  margin-left: 6px;
+}
+
+html[data-fx] .fx-valid-check path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+  animation: fx-check-draw 260ms ease-out;
+}
+
+@keyframes fx-check-draw {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+
+html[data-fx="full"] .fx-shake {
+  animation: fx-err-shake 240ms ease-in-out;
+}
+
+@keyframes fx-err-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+
+html[data-fx] .fx-ring-3d {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2.5px solid currentColor;
+  border-top-color: transparent;
+  display: inline-block;
+  animation: fx-ring-spin 0.75s linear infinite;
+}
+
+@keyframes fx-ring-spin {
+  to { transform: perspective(200px) rotateY(40deg) rotateZ(360deg); }
+}
+
+/* ---------------- E9 & E10: View Transitions ---------------- */
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root) {
+    animation: fx-vt-out 200ms ease both;
+  }
+  ::view-transition-new(root) {
+    animation: fx-vt-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+
+@keyframes fx-vt-out {
+  to { opacity: 0; transform: scale(0.985); }
+}
+
+@keyframes fx-vt-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+html[data-fx="full"] .fx-route-enter {
+  animation: fx-route-fade 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes fx-route-fade {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------------- E12: Floating 3D WhatsApp Sticker ---------------- */
+.fx-wa-float {
+  position: fixed;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 54px;
+  min-height: 54px;
+  padding: 0 14px;
+  gap: 8px;
+  border-radius: 999px;
+  background-color: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  border: 1.5px solid var(--fx-glass-border);
+  box-shadow: 0 4px 0 0 var(--btn-primary-bevel), var(--fx-depth-3);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 0.9375rem;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html[data-fx="full"] .fx-wa-float {
+  animation: fx-clay-bob 5.8s ease-in-out infinite;
+}
+
+.fx-wa-float:active {
+  transform: translateY(3px) scale(0.96);
+}
+
+/* ---------------- V1 & V2 Video Components ---------------- */
+.fx-hero-video-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.fx-hero-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.28;
+}
+
+.fx-hero-video-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(34, 14, 6, 0.72), rgba(60, 29, 17, 0.56));
+}
+
+.fx-explainer-wrap {
+  width: 100%;
+  max-width: 340px;
+  margin-inline: auto;
+  aspect-ratio: 9 / 16;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid var(--fx-glass-border);
+  box-shadow: var(--fx-depth-2);
+  position: relative;
+  background-color: var(--chocolate);
+}
+
+/* ---------------- Responsive & High-Contrast Hardening ---------------- */
+.fx-below-fold {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 380px;
+}
+
+@media (forced-colors: active), (prefers-contrast: more) {
+  html[data-fx] .fx-hero-back,
+  html[data-fx] .fx-orb,
+  html[data-fx] .fx-floor-grid,
+  html[data-fx] .fx-iso-plate,
+  html[data-fx] .fx-spotlight::after {
+    display: none !important;
+  }
+  html[data-fx] .km-card,
+  html[data-fx] .fx-glass-chip,
+  html[data-fx] .fx-pill-step,
+  html[data-fx] .fx-wa-float {
+    border: 2px solid CanvasText !important;
+  }
+}

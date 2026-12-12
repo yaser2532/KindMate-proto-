@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Offline — KindMate</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Tamil', 'Nirmala UI', Latha, sans-serif;
+        background-color: #FBEAD0;
+        color: #3C1D11;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background-color: #220E06;
+          color: #FBEAD0;
+        }
+        .card {
+          background-color: #3C1D11 !important;
+          border-color: #613420 !important;
+        }
+        .sub {
+          color: #D8A575 !important;
+        }
+        .btn {
+          background-color: #EDC497 !important;
+          color: #220E06 !important;
+        }
+      }
+      .card {
+        max-width: 440px;
+        width: 100%;
+        background-color: #FFFFFF;
+        border: 1px solid #E8D2B8;
+        border-radius: 16px;
+        padding: 24px;
+        text-align: center;
+      }
+      h1 {
+        font-size: 1.375rem;
+        margin: 0 0 10px;
+      }
+      .sub {
+        color: #613420;
+        line-height: 1.6;
+        margin: 0 0 20px;
+      }
+      .btn {
+        display: inline-block;
+        padding: 12px 22px;
+        border-radius: 12px;
+        background-color: #3C1D11;
+        color: #EDC497;
+        font-weight: 600;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1>You are offline</h1>
+      <p class="sub">
+        KindMate needs an internet connection to submit a booking request. Please reconnect and try again.
+      </p>
+      <p class="sub" lang="ta">
+        இப்போது இணையம் இல்லை. Booking அனுப்ப இணையத்தை இணைத்து மீண்டும் முயற்சிக்கவும்.
+      </p>
+      <a class="btn" href="./">Try again / மீண்டும் முயற்சிக்கவும்</a>
+    </main>
+  </body>
+</html>

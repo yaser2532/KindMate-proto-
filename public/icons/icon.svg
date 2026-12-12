@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="KindMate">
+  <rect width="512" height="512" rx="96" fill="#3C1D11"/>
+  <rect x="36" y="36" width="440" height="440" rx="76" fill="none" stroke="#B2794C" stroke-width="8" opacity="0.5"/>
+  <text x="256" y="316" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-weight="700" font-size="220" fill="#EDC497" letter-spacing="-8">KM</text>
+</svg>

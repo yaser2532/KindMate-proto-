@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" aria-hidden="true">
+  <defs>
+    <linearGradient id="hp-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3C1D11"/>
+      <stop offset="60%" stop-color="#220E06"/>
+      <stop offset="100%" stop-color="#613420"/>
+    </linearGradient>
+    <radialGradient id="hp-glow" cx="72%" cy="35%" r="55%">
+      <stop offset="0%" stop-color="#EDC497" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#220E06" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="720" fill="url(#hp-bg)"/>
+  <rect width="1280" height="720" fill="url(#hp-glow)"/>
+</svg>

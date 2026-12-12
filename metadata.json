@@ -1,0 +1,6 @@
+{
+  "name": "KindMate",
+  "description": "Managed home-services booking app for Vaniyambadi, Tamil Nadu — request Plumbing and Electrical services.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

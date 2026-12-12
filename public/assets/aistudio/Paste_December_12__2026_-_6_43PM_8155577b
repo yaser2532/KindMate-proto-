@@ -1,0 +1,146 @@
+ROLE
+You are a senior full-stack engineer and product designer. Build KindMate: a production-quality, mobile-first, installable web app (PWA) plus its Google Apps Script backend. Deliver complete, working code, not a mockup. If a KindMate brief PDF is attached, read it for background. Where it conflicts with THIS prompt, THIS prompt wins (see section 2).
+
+HOW TO WORK
+- Do not ask me questions. If something is missing, make the most sensible assumption, put it in config or a clearly marked TODO, and list it at the end of your reply.
+- Build in this order: (1) backend/Code.gs, (2) frontend foundation and home page, (3) booking form and API client, (4) confirmation, legal pages, PWA, offline and install, (5) hardening, README.md, TESTING.md. Do as many stages as you can in one pass. If output limits stop you, stop cleanly at a stage boundary, say which stage is next, and continue when I say 'continue'.
+- Never invent facts: no fake reviews, ratings, customer counts, certifications, prices or technician names anywhere.
+- Prefer simple, readable, commented code over clever code. No unnecessary dependencies.
+
+1. PRODUCT
+KindMate is a managed home-services booking site for Vaniyambadi, Tamil Nadu, India. Launch services: Plumbing and Electrical. Customers are everyday households and blue-collar workers on budget Android phones and slow networks. Many have no email address, so the contact method is the mobile number. The site is a simple pamphlet plus request form: the customer picks a service, describes the problem, leaves contact and address details, and submits. The KindMate team then calls them, arranges a technician and confirms. The site never promises a technician, a time or a price, and never takes payment. Every booking is only a request.
+Scope: student/startup prototype, a few thousand users at most, backend on Google Sheets and Google Drive only.
+
+2. OVERRIDES TO THE ATTACHED BRIEF
+- No customer email field anywhere and no customer emails.
+- Team notifications go through Telegram (primary) and/or email to the team (backup), chosen by a Config value. Not Gmail-only.
+- The form has fields the brief omitted: problem description, customer notes, and photo upload (max 3).
+- Add a Tamil + English toggle and a light/dark theme toggle.
+- It is an installable PWA, hosted as static files (GitHub Pages or Firebase Hosting). The backend is Apps Script.
+- No accounts, login, payments, technician app, or automatic WhatsApp messages.
+- Sections the brief skipped (for example Section D on the home page) are intentionally left out.
+
+3. DESIGN SYSTEM
+Feel: premium, warm, trustworthy, minimal, modern. Generous spacing, rounded cards (16px radius), soft shadows, large tap targets. Not cluttered. No heavy animation: only 150-200ms ease transitions on press, hover and theme change, and respect prefers-reduced-motion.
+Brand colors as CSS variables: espresso #220E06, chocolate #3C1D11, walnut #613420, caramel #B2794C, champagne #D8A575, gold #EDC497, ivory #FBEAD0, white #FFFFFF, border #E8D2B8.
+Light theme: page ivory, cards white, text chocolate, secondary text walnut, primary button chocolate with gold text, borders #E8D2B8, focus ring caramel.
+Dark theme: page espresso, cards #3C1D11, text ivory, secondary text champagne, primary button gold with espresso text, borders #613420.
+Theme toggle in the header. Default to the device setting (prefers-color-scheme), save the choice in localStorage, and apply it before first paint so there is no flash. Update <meta name='theme-color'> to match. Every text/background pair must pass WCAG AA in both themes. Use gold sparingly, as an accent.
+Type: system fonts only, no CDN fonts: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Tamil', 'Nirmala UI', Latha, sans-serif. Base 16px or more, line-height 1.55 (1.7 for Tamil), headings semibold. Tamil text must never be clipped: let it wrap, no fixed-height buttons, no uppercase transform on Tamil.
+Layout: mobile-first at 360px, single column, max width 560px for forms and 960px for the home page, no horizontal scroll. Sticky header with logo, language toggle (EN | தமிழ்), theme toggle and a WhatsApp icon button. On the form, a sticky BOOK SERVICE bar on mobile that never covers fields when the keyboard is open.
+Logo: use ./assets/logo.svg (placeholder now; I will replace it with the official logo). Never recolor, stretch or redraw it. Show it in the header and footer.
+Images: service cards use ./assets/plumbing.webp and ./assets/electrical.webp (placeholders until I add licensed photos; until then show a simple on-brand inline-SVG illustration). Every image has width, height, alt text, loading='lazy' (except the first) and stays under 100 KB.
+Icons: a small inline SVG set. No icon font, no CDN.
+Components: header, language toggle, theme toggle, hero, service card, how-it-works steps, trust strip, form field (label, hint, error), radio cards, select, date input, photo picker with thumbnails and remove buttons, checkbox, primary and secondary buttons with loading state, toast, install banner, footer, bottom sheet for iPhone install help.
+
+4. TECH CONSTRAINTS
+- Frontend: plain HTML, CSS and JavaScript (ES modules). No framework, no build step, no runtime dependencies. If this platform forces React/Vite, use it, but the output must be a static bundle with relative paths, no server code, deployable to GitHub Pages.
+- Files: index.html, styles.css, app.js, config.js, i18n.js, validation.js, api.js, services.js, sw.js, manifest.webmanifest, offline.html, assets/, icons/, backend/Code.gs, README.md, TESTING.md.
+- Hash routing with plain names: #/ (home), #/book/plumbing, #/book/electrical, #/done, #/privacy, #/terms. Unknown routes go home. The back button works. Move focus to the page heading on every route change.
+- All paths relative (./) so it works under https://username.github.io/repo/.
+- config.js holds every setting: APPS_SCRIPT_URL, WHATSAPP_NUMBER (digits with country code, no plus, e.g. 919999999999), CALL_NUMBER, SERVICE_AREA='Vaniyambadi', CONSENT_VERSION='2026-12-v1', TURNSTILE_SITE_KEY (empty means off), TIME_SLOTS (morning 8am-12pm, afternoon 12pm-4pm, evening 4pm-8pm), MAX_PHOTOS=3, MAX_DAYS_AHEAD=60, FETCH_TIMEOUT_MS=60000, GRIEVANCE contact, SHOW_DRAFT_LEGAL_BANNER=true. If a value is still a placeholder, log a clear console warning.
+- services.js defines the services: id (plumbing, electrical), name and description in English and Tamil, image, and 6 common-problem chips per service in both languages. Plumbing: tap leaking, pipe burst, no water in tank, blocked drain, motor not working, toilet flush problem. Electrical: switch not working, fan not working, fuse or MCB keeps tripping, sparks or burning smell (mark as urgent), light fitting problem, meter or board issue. Adding a service means one object here plus one row in the Services sheet.
+
+5. SCREENS AND BEHAVIOR
+5.1 Home
+Header. Hero: headline 'Reliable Help for Your Home.', line 'Book trusted home-service professionals for your everyday household needs.', button 'Explore Our Services' that scrolls to the services. Services section with 2 cards (photo, name, one-line description, button 'SELECT SERVICE' that opens #/book/<id>). How it works, 4 steps: You send a request / Our team calls you / We arrange a suitable technician / We confirm your appointment. A trust strip with only true statements: 'Our team calls to understand your problem', 'No payment on this website', 'Your details are used only to arrange your service', and 'Currently serving Vaniyambadi'. Footer: logo, brand name, call and WhatsApp links, service area, Privacy, Terms, copyright with the current year. Do not show unavailable services. Everything also in Tamil.
+5.2 Booking form (#/book/<service>)
+The service is preselected and shown as a locked chip with a Change link back to Home. An unknown service id goes home. Sections with clear headings: 1 Your details, 2 Problem, 3 Address, 4 Appointment, 5 Consent. Every field says Required or Optional in the user's language. Use proper mobile attributes: inputmode='tel', autocomplete values, enterkeyhint, 16px or larger text so iOS does not zoom.
+Fields (id / required / rule):
+- fullName / required / 2-60 chars; Unicode letters (including Tamil), spaces, . ' -
+- mobile / required / Indian mobile. Strip spaces, dashes, +91, 91 and a leading 0. Must be 10 digits starting 6-9. Reject a number made of one repeated digit. Send as +91XXXXXXXXXX.
+- altMobile / optional / same rule; must differ from mobile.
+- service / locked.
+- urgent / required radio Yes or No / default No. If Yes, preselect today's date and show: 'We will try to contact you as soon as possible. We cannot guarantee a time.'
+- problem / required / 10-1000 chars with a live counter. Tappable common-problem chips append their text.
+- photos / optional / up to 3 / see 5.4.
+- house / required / 1-40.
+- street / required / 2-80.
+- area / required / 2-80.
+- city / required / default 'Vaniyambadi' / 2-60. If it is not Vaniyambadi show a soft note: 'We currently serve Vaniyambadi. We will check if we can reach you.' Do not block submit.
+- landmark / optional / up to 80.
+- mapsLink / optional / up to 300. If present it must be https and on google.com/maps, maps.app.goo.gl or goo.gl/maps. Hint: 'Optional: open Google Maps, tap Share, and paste the link.' Never ask for live location.
+- date / required / from today to MAX_DAYS_AHEAD days ahead. Set min and max on the input and also check in JS, because some phones have wrong clocks.
+- slot / required / radio cards Morning, Afternoon, Evening, with hours.
+- notes / optional / up to 500.
+- consent / required checkbox: 'I agree that KindMate may contact me regarding this service request and understand that my booking is subject to confirmation.' Directly above it, a short privacy notice (what is collected, why, who sees it, how long it is kept) with links to Privacy and Terms.
+- website / honeypot / hidden text input, off-screen, tabindex -1, autocomplete off, aria-hidden. Humans never fill it.
+Behavior: validate on blur and on submit. On submit show an error summary at the top (aria-live) and move focus to the first invalid field. Messages are specific, friendly and bilingual. The BOOK SERVICE button shows a spinner, is disabled after the first tap, and reads 'Sending...'. Autosave the draft (never photos, never consent) to sessionStorage so an accidental refresh does not wipe the form, and clear it after success. Show a beforeunload warning only while a submit is in flight. Keep all entered data on recoverable errors.
+5.3 Submit flow
+- Create idempotencyKey (crypto.randomUUID) once per form session, keep it in sessionStorage, reuse it for every retry of the same booking, and clear it only after success.
+- POST to APPS_SCRIPT_URL with fetch, header Content-Type: text/plain;charset=utf-8 (avoids a CORS preflight), body = JSON string, and an AbortController timeout of FETCH_TIMEOUT_MS. While waiting show: 'Sending your request. Please do not close this page.'
+- Always parse the JSON and check ok. ok:true: save {bookingId, service, lang, time} to localStorage, clear the draft, go to #/done. INVALID with a fields list: mark those fields and keep the form. BUSY: 'Many requests right now. Please try again in a minute.' with a Retry button that reuses the same key. CLOSED: a closed message with Call and WhatsApp buttons. ERROR, network failure or timeout: retry once automatically after 3 seconds with the same key, then show 'We could not send your request. Your details are still here.' with Retry, Call and WhatsApp buttons.
+- Never use innerHTML for any server or user text; use textContent.
+5.4 Photos
+Optional, max 3. <input type='file' accept='image/*' multiple>. Compress in the browser before sending: decode with createImageBitmap(file, {imageOrientation:'from-image'}) (fall back to Image), scale so the longest side is at most 1280 px, draw to a canvas, export JPEG at quality 0.7, and lower the quality step by step until the file is 400 KB or less (never below 0.4). Re-encoding also strips EXIF and GPS data; say so in the privacy text. If a file cannot be decoded (for example HEIC on some browsers) show 'Please choose a JPG or PNG photo.' Reject files over 15 MB before processing. Show thumbnails with remove buttons. Send each as {name, mime:'image/jpeg', data: base64 without the data: prefix}.
+5.5 Confirmation (#/done)
+If there is no saved booking, go home. Show: heading 'Your Booking Request Has Been Submitted!'; message 'Thank you for choosing KindMate. Our team has received your service request and will contact you shortly.'; the booking ID large with a Copy button and 'Please keep this number'; the service name; 'What happens next' (the 4 steps from Home); a prominent button 'CONTACT US ON WHATSAPP' that opens https://wa.me/<WHATSAPP_NUMBER>?text=<encodeURIComponent(message)> with, in the selected language, 'Hello KindMate Team, I have submitted a service booking request. My booking reference is <ID>. I would like assistance with my booking.'; a Call button; and 'Book another service'. State clearly that this is a request that the team confirms after calling.
+5.6 Legal pages
+#/privacy and #/terms: plain-language bilingual DRAFT pages. Privacy covers: what is collected (name, mobile numbers, address, problem, photos, booking details and a consent record); why (to arrange the service); who can see it (authorised KindMate team only); photos are re-encoded to remove location data; storage on Google services; retention (photos deleted 90 days after a booking is completed or cancelled, other details kept 12 months, both configurable); how to ask for correction or deletion (call or WhatsApp); a grievance contact placeholder; and that there are no payments and no tracking cookies. Terms covers: bookings are requests, no guaranteed time or price, the price is confirmed by the team before work, service area, cancellation by call or WhatsApp, simple limitation wording. Add a code comment and a visible banner (controlled by config) saying: DRAFT, to be reviewed by a lawyer before launch.
+5.7 Offline and errors
+sw.js serves offline.html for navigations when offline. The app shows 'You are offline. You can browse, but you need internet to book.' and disables submit. Unknown routes go home.
+5.8 Install (PWA)
+manifest.webmanifest: name 'KindMate', short_name 'KindMate', start_url './', scope './', display standalone, orientation portrait, brand background and theme colors, and icons 192 and 512 (any and maskable) in ./icons/. You cannot create binary files, so reference icons/icon-192.png and icons/icon-512.png, also provide icons/icon.svg, and explain in the README how to generate the PNGs from the logo with a PWA icon generator. Android: capture beforeinstallprompt and show a dismissible 'Install KindMate' banner after the person has opened a service (remember dismissal for 14 days). iPhone Safari: show a bottom sheet 'Tap Share, then Add to Home Screen' (detect by user agent and navigator.standalone, hide when already installed). sw.js: versioned cache (kindmate-v1), precache the app shell with relative URLs, cache-first for shell assets, network-first for navigations with the offline fallback, delete old caches on activate, and activate a new worker only after the user taps 'Update available'. NEVER cache or intercept POST requests or any request to script.google.com or googleusercontent.com.
+
+6. LANGUAGE
+English and Tamil toggle. Default: saved choice, else Tamil if navigator.language starts with 'ta', else English. All text lives in i18n.js as keys, with no hardcoded strings in HTML or JS. Set <html lang> when it changes. Tamil must be natural, simple, spoken-register Tamil that ordinary customers understand: not stiff textbook Tamil, and not transliterated English where a common Tamil word exists (common loanwords such as booking and WhatsApp are fine). Keep Tamil strings in one clearly organised block so a native speaker can proofread them; say in the README that Tamil must be proofread before launch. Format dates and numbers for the user's locale.
+
+7. SECURITY (frontend)
+- No secrets, tokens, sheet IDs or folder IDs in the frontend.
+- Add a Content-Security-Policy meta tag: default-src 'self'; script-src 'self' (add https://challenges.cloudflare.com only when Turnstile is enabled); img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; base-uri 'self'; form-action 'none'. Apps Script answers redirect from script.google.com to script.googleusercontent.com, so both must be allowed. Avoid 'unsafe-inline' for scripts; allow inline styles only if unavoidable.
+- No inline event handlers, no eval, no third-party scripts, analytics or fonts. Links that open a new tab use rel='noopener noreferrer'.
+- Handle submit in JS and prevent double submit.
+- Optional Turnstile: if TURNSTILE_SITE_KEY is set, load the widget (managed mode) and send its token as turnstileToken. If empty, skip it completely.
+- localStorage keeps only: language, theme, the last booking {id, service, time}, and install-banner dismissal. sessionStorage keeps the draft and the idempotency key.
+
+8. ACCESSIBILITY AND PERFORMANCE
+Semantic landmarks, one h1 per page, labels tied to inputs, aria-describedby for hints and errors, visible focus rings, everything keyboard-operable, 48px minimum tap targets, errors never shown by color alone, works at 200% font size. Targets on mobile Lighthouse: Performance 90+, Accessibility 95+, Best Practices 95+. Initial JS under 60 KB, CSS under 30 KB, no layout shift. Test at 360x640 and on throttled Slow 4G.
+
+9. API CONTRACT
+Request (JSON): v (1), idempotencyKey, website (honeypot), turnstileToken (optional), fullName, mobile, altMobile, service, urgent (boolean), problem, notes, house, street, area, city, landmark, mapsLink, date (YYYY-MM-DD), slot (morning|afternoon|evening), lang (en|ta), consent (true), consentVersion, photos (array of {name, mime, data}).
+Response (always HTTP 200, JSON): ok:true with bookingId and optional duplicate:true; or ok:false with code (INVALID, BUSY, CLOSED, ERROR) and, for INVALID, a fields array of field ids. Never return stack traces.
+
+10. BACKEND: backend/Code.gs (Google Apps Script, STANDALONE project, not bound to the Sheet)
+Write complete, commented code. Time zone Asia/Kolkata everywhere.
+10.1 Storage
+Script Properties: SHEET_ID, PHOTOS_FOLDER_ID, BACKUPS_FOLDER_ID, TELEGRAM_TOKEN, TELEGRAM_CHAT_ID, TURNSTILE_SECRET, counter_<YEAR>. Secrets live only here. Sheet tabs: Bookings, Services, Technicians, Activity, Logs, Config.
+Bookings headers (exact names, in this order): Booking ID, Timestamp, Customer Name, Mobile, Alt Mobile, Service, Urgent, Problem, Customer Notes, House/Building, Street, Area, City, Landmark, Maps Link, Preferred Date, Time Slot, Language, Photo Folder, Photo Status, Status, Assigned Technician, Quoted Amount, Final Amount, Remarks, Team Alert Status, Consent, Consent Version, Idempotency Key, Last Updated.
+Always find columns by HEADER NAME (build a header-to-index map on each run), never by fixed position, so the team can reorder columns safely.
+Mobile and Alt Mobile columns use plain-text format ('@') so Sheets never turns +91... into a number or formula. Write them as strings.
+Services tab: Service ID, Name, Active. Technicians tab: Technician ID, Full Name, Mobile, Profession, Experience, Service Areas, Verification Status, Availability, Remarks. Activity tab: Activity ID, Booking ID, Previous Status, New Status, Updated By, Update Timestamp, Remarks. Logs tab: Log ID, Booking ID, Timestamp, Event Type, Error Description, Processing Status. Config tab (Key, Value): bookings_open=TRUE, max_photos=3, rate_per_mobile_per_hour=5, rate_global_per_minute=60, alert_channel=TELEGRAM (TELEGRAM, EMAIL or BOTH), alert_email_to= (empty), retention_photo_days=90, retention_data_days=365, turnstile_enabled=FALSE, consent_version=2026-12-v1.
+10.2 setup() (run once by the owner; safe to run again)
+Creates anything missing: the spreadsheet 'KindMate Operations Database' (if SHEET_ID is absent), the Drive folders KindMate Business > Bookings Photos and Backups, all tabs with headers, frozen header rows, the Status dropdown (NEW, CONTACTED, TECHNICIAN ASSIGNED, VISIT SCHEDULED, QUOTATION PENDING, APPROVED, IN PROGRESS, COMPLETED, CANCELLED), conditional formatting (urgent rows tinted, COMPLETED green, CANCELLED grey), plain-text format for mobile columns, the Config defaults, the Services rows (plumbing, electrical), and these triggers without duplicating existing ones: retryFailed() every 15 minutes, dailySummary() daily at 20:00, backupSheet() weekly, and an installable on-edit trigger for onStatusEdit() on the spreadsheet. Saves the IDs to Script Properties and logs a checklist of what is still manual: set TELEGRAM_TOKEN and TELEGRAM_CHAT_ID, share the Sheet only with named team accounts, turn on failure notifications for triggers.
+10.3 doPost(e), in this exact order
+1 Parse JSON in try/catch. Reject bodies over 4 MB with ERROR.
+2 If Config bookings_open is FALSE, return CLOSED.
+3 If the honeypot is filled, return ok:true with a realistic-looking bookingId and save nothing.
+4 If turnstile_enabled, verify turnstileToken with Cloudflare siteverify through UrlFetchApp. Failure returns INVALID.
+5 Validate EVERY field again with the same rules as the frontend: mobile normalised to +91XXXXXXXXXX; service exists and is Active in Services; date between today and today+60 in IST; slot allowed; lengths; maps link allow-list; consent true; consent version; lang; photo count from Config; each photo at most 1.5 MB decoded. Return INVALID with the failing field ids.
+6 Check each photo's real type from its first bytes (JPEG FF D8 FF, PNG 89 50 4E 47, WebP RIFF....WEBP). Ignore the supplied name and mime; name files photo1.jpg and so on by the detected type.
+7 Rate limit with CacheService: rate_per_mobile_per_hour per mobile and rate_global_per_minute overall, returning BUSY. (Cache is not atomic; best effort is acceptable.)
+8 Acquire LockService.getScriptLock() (waitLock 20000 ms; failure returns BUSY). INSIDE the lock only: (a) read the last 300 rows; if a row has the same idempotencyKey, or the same mobile + service + preferred date created within the last 10 minutes, release the lock and return ok:true with that bookingId and duplicate:true; (b) year = current year in IST; n = max(counter_<year> property, highest existing number for KM-<year>-* in the Booking ID column) + 1; (c) bookingId = 'KM-' + year + '-' + n padded to 5 digits; (d) create the empty photo folder named bookingId inside Bookings Photos, leaving Drive sharing at its private default and never calling setSharing; (e) append the row with Status NEW, Photo Status PENDING (or NONE if no photos), Team Alert Status PENDING, Consent TRUE, Consent Version, Idempotency Key, and Timestamp and Last Updated as real dates; (f) store counter_<year> = n; flush; release the lock in a finally block. Keep the locked section short.
+9 Outside the lock: save the photos into the folder. Success sets Photo Status DONE; failure sets PHOTO_FAILED and writes a Logs row. Find the booking row again by Booking ID with TextFinder; never reuse a remembered row number.
+10 Send the team alert according to alert_channel. The message holds ONLY: booking ID, service, urgent yes/no, area, preferred date and slot, and 'open the Sheet for details'. Never include a phone number, the full address or photo links. Telegram: UrlFetchApp POST to the Bot API sendMessage with the token and chat id from Script Properties. Email: MailApp.sendEmail to alert_email_to, only if MailApp.getRemainingDailyQuota() is above 10. Set Team Alert Status to SENT or FAILED (and write a Logs row on failure). The booking stays saved no matter what fails here.
+11 Return ok:true and bookingId.
+Wrap everything in try/catch. On an unexpected error write a Logs row and return ERROR. Return output with ContentService as JSON.
+10.4 Other functions
+- Sanitize: before writing any free-text value into the Sheet, if it starts with = + - or @, prefix it with a single quote. Do NOT apply this to the mobile columns, which are plain text.
+- doGet(e): return only {ok:true, service:'kindmate'} for the uptime monitor. No data.
+- retryFailed(): re-send alerts whose Team Alert Status is FAILED (at most 5 attempts, then log). Nothing else is retried automatically.
+- dailySummary(): send through the alert channel: new bookings in the last 24 hours, bookings still NEW, urgent bookings still NEW, FAILED alerts, PHOTO_FAILED items. Counts and IDs only, no personal data.
+- onStatusEdit(e): when the Status column is edited, append an Activity row (previous value, new value, time, editor email if available) and update Last Updated.
+- backupSheet(): copy the spreadsheet into Backups with a dated name; keep the newest 8 and trash older ones.
+- purgeOldData(dryRun=true): for COMPLETED or CANCELLED bookings older than retention_photo_days, trash the photo folder and set Photo Status PURGED. For rows older than retention_data_days, blank the personal fields (name, mobiles, address, landmark, maps link, problem, notes) and keep Booking ID, service, status and amounts. Log what it did. Acts only when called manually with dryRun=false.
+- All failures go to the Logs tab through one helper, logEvent(bookingId, eventType, error, status).
+10.5 Deployment notes for the README
+Standalone project. Deploy as Web app: Execute as Me, Who has access Anyone. Test on the /dev URL; for changes publish a new version on the SAME deployment so the /exec URL never changes. Explain the free-Gmail limits (100 email recipients per day, 20,000 URL fetches per day, 90 minutes of trigger runtime per day, 6 minutes per execution) and why Telegram is the primary alert.
+
+11. README.md (written for a beginner)
+Plain numbered steps: create the business Google account; create the standalone script and run setup(); set Script Properties; deploy; paste the /exec URL and numbers into config.js; replace the logo, photos and icons; host on GitHub Pages; test on a phone; install it; how the team manages bookings in the Sheet; backups and retention; rollback to a previous version; known limits. End with a 'Before going live' checklist.
+
+12. TESTING.md
+A table of tests with expected result and a pass/fail column covering: every validation rule; invalid and fake mobile numbers; past and far-future dates; honeypot; double tap; refresh mid-form; timeout then retry (exactly one booking); offline; photo cases (too large, HEIC, wrong type, more than 3, rotated phone photo); duplicate within 10 minutes; simultaneous requests (unique IDs); formula-injection text; kill switch; Telegram failure then retry; Sheet sorted or filtered while a booking arrives; unauthorised access (signed-out visitor, non-team account, script not visible to team editors); both languages and both themes; Android, iPhone and desktop; install flow; Lighthouse scores.
+
+13. DEFINITION OF DONE
+Everything above is implemented. No TODO remains except marked placeholders (APPS_SCRIPT_URL, WHATSAPP_NUMBER, CALL_NUMBER, logo, photos, icons, grievance contact, legal review, Tamil proofreading). No console errors. With the backend unreachable, Home and the legal pages still load and booking shows the Call/WhatsApp fallback. No secrets in the repository.
+At the end of your reply list: (1) every assumption you made, (2) every placeholder I must fill, (3) anything you could not do and why.
