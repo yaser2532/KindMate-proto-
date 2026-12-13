@@ -1,8 +1,9 @@
-const CACHE_NAME = 'kindmate-v2';
+const CACHE_NAME = 'kindmate-v3';
 const CORE_ASSETS = [
   './',
   './index.html',
   './offline.html',
+  './404.html',
   './theme-init.js',
   './fx.css',
   './fx.js',
@@ -61,10 +62,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // NEVER cache or intercept Apps Script or Googleusercontent endpoints
+  // NEVER cache or intercept Google Apps Script, Google Maps APIs, or Turnstile endpoints
   if (
     url.hostname.endsWith('script.google.com') ||
-    url.hostname.endsWith('googleusercontent.com')
+    url.hostname.endsWith('googleusercontent.com') ||
+    url.hostname.endsWith('googleapis.com') ||
+    url.hostname.endsWith('gstatic.com') ||
+    url.hostname.endsWith('challenges.cloudflare.com')
   ) {
     return;
   }

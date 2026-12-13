@@ -1,3 +1,16 @@
+/**
+ * Primary SPA router, views, and booking workflow (`src/app.ts`).
+ *
+ * Purpose:
+ *   Mounts the KindMate hash-routed application (`#/`, `#/book/:service`,
+ *   `#/done`, `#/privacy`, `#/terms`), manages theme, language, PWA install/SW
+ *   banners, global error boundary, formal booking form state machine, and
+ *   both the Home service-area map and Booking Form interactive location picker.
+ *
+ * Public exports:
+ *   - startApp
+ */
+
 import {
   clearIdempotencyKey,
   getOrCreateIdempotencyKey,
@@ -15,6 +28,8 @@ import {
   iconCheckCircle,
   iconClose,
   iconCopy,
+  iconExternalLink,
+  iconLocate,
   iconMapPin,
   iconMoon,
   iconPhone,
@@ -23,15 +38,23 @@ import {
   iconWhatsApp,
   serviceIllustrationSvg,
 } from './icons';
-import { mountVaniyambadiMap, VaniyambadiPin } from './map';
+import { initPicker, initServiceAreaMap, PickerResult, showFallback } from './map';
 import { CompressedPhoto, compressPhotoFile } from './photo';
 import { getServiceById, ServiceDefinition, SERVICES } from './services';
+import {
+  safeLocalGet,
+  safeLocalSet,
+  safeSessionGet,
+  safeSessionRemove,
+  safeSessionSet,
+} from './storage';
 import {
   BookingDraft,
   BookingFieldId,
   ErrorKeyMap,
   getIstDateString,
   isCityOutsideServiceArea,
+  isValidLatLngPair,
   normalizeIndianMobile,
   ORDERED_FIELDS,
   validateAll,
@@ -43,6 +66,8 @@ const LAST_BOOKING_KEY = 'km_last_booking';
 const INSTALL_DISMISS_KEY = 'km_install_dismissed_at';
 const THEME_KEY = 'km_theme';
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
+
+type BookingFormState = 'idle' | 'editing' | 'submitting' | 'success' | 'error';
 
 interface SavedBooking {
   bookingId: string;
@@ -102,10 +127,8 @@ function el<K extends keyof HTMLElementTagNameMap>(
 function getInitialTheme(): 'light' | 'dark' {
   const attr = document.documentElement.getAttribute('data-theme');
   if (attr === 'dark' || attr === 'light') return attr;
-  try {
-    const saved = localStorage.getItem(THEME_KEY);
-    if (saved === 'dark' || saved === 'light') return saved;
-  } catch {}
+  const saved = safeLocalGet(THEME_KEY);
+  if (saved === 'dark' || saved === 'light') return saved;
   return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
     ? 'dark'
     : 'light';
@@ -118,9 +141,7 @@ function applyTheme(theme: 'light' | 'dark'): void {
   } else {
     document.documentElement.classList.remove('dark');
   }
-  try {
-    localStorage.setItem(THEME_KEY, theme);
-  } catch {}
+  safeLocalSet(THEME_KEY, theme);
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
     meta.setAttribute('content', theme === 'dark' ? '#220E06' : '#FBEAD0');
@@ -128,14 +149,10 @@ function applyTheme(theme: 'light' | 'dark'): void {
 }
 
 function wasInstallRecentlyDismissed(): boolean {
-  try {
-    const raw = localStorage.getItem(INSTALL_DISMISS_KEY);
-    if (!raw) return false;
-    const ts = Number(raw);
-    return Number.isFinite(ts) && Date.now() - ts < FOURTEEN_DAYS_MS;
-  } catch {
-    return false;
-  }
+  const raw = safeLocalGet(INSTALL_DISMISS_KEY);
+  if (!raw) return false;
+  const ts = Number(raw);
+  return Number.isFinite(ts) && Date.now() - ts < FOURTEEN_DAYS_MS;
 }
 
 function isIosSafari(): boolean {
@@ -194,14 +211,17 @@ function loadDraft(): BookingDraft {
     city: CONFIG.SERVICE_AREA,
     landmark: '',
     mapsLink: '',
+    lat: null,
+    lng: null,
     date: '',
     slot: '',
     notes: '',
   };
   try {
-    const raw = sessionStorage.getItem(DRAFT_KEY);
+    const raw = safeSessionGet(DRAFT_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<BookingDraft>;
+    const coords = isValidLatLngPair(parsed.lat, parsed.lng);
     return {
       fullName: typeof parsed.fullName === 'string' ? parsed.fullName : '',
       mobile: typeof parsed.mobile === 'string' ? parsed.mobile : '',
@@ -214,6 +234,8 @@ function loadDraft(): BookingDraft {
       city: typeof parsed.city === 'string' && parsed.city.trim() ? parsed.city : CONFIG.SERVICE_AREA,
       landmark: typeof parsed.landmark === 'string' ? parsed.landmark : '',
       mapsLink: typeof parsed.mapsLink === 'string' ? parsed.mapsLink : '',
+      lat: coords.ok && coords.lat !== undefined ? coords.lat : null,
+      lng: coords.ok && coords.lng !== undefined ? coords.lng : null,
       date: typeof parsed.date === 'string' ? parsed.date : '',
       slot:
         parsed.slot === 'morning' || parsed.slot === 'afternoon' || parsed.slot === 'evening'
@@ -228,19 +250,19 @@ function loadDraft(): BookingDraft {
 
 function saveDraft(draft: BookingDraft): void {
   try {
-    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-  } catch {}
+    safeSessionSet(DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // Ignore serialization edge errors
+  }
 }
 
 function clearDraft(): void {
-  try {
-    sessionStorage.removeItem(DRAFT_KEY);
-  } catch {}
+  safeSessionRemove(DRAFT_KEY);
 }
 
 function loadLastBooking(): SavedBooking | null {
   try {
-    const raw = localStorage.getItem(LAST_BOOKING_KEY);
+    const raw = safeLocalGet(LAST_BOOKING_KEY);
     if (!raw) return null;
     const obj = JSON.parse(raw) as Partial<SavedBooking>;
     if (!obj || typeof obj.bookingId !== 'string' || typeof obj.service !== 'string') return null;
@@ -275,6 +297,53 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
   let activeRouteCleanup: (() => void) | null = null;
   let lastRenderedRoute = '';
+  let fatalShown = false;
+
+  function renderFatalFallback(): void {
+    if (fatalShown) return;
+    fatalShown = true;
+    const lang = state.lang;
+    const reloadBtn = el(
+      'button',
+      { type: 'button', class: 'km-btn km-btn-primary w-full sm:w-auto' },
+      [t(lang, 'fatalReloadBtn')]
+    );
+    reloadBtn.addEventListener('click', () => window.location.reload());
+
+    root.replaceChildren(
+      el('main', { class: 'km-container py-12 max-w-lg mx-auto' }, [
+        el('div', { class: 'km-card p-6 sm:p-8 flex flex-col gap-4 text-center items-center' }, [
+          iconAlertTriangle(32),
+          el('h1', { class: 'text-2xl font-semibold' }, [t(lang, 'fatalHeading')]),
+          el('p', { class: 'text-base', style: 'color: var(--text-secondary);' }, [t(lang, 'fatalBody')]),
+          el('div', { class: 'flex flex-col sm:flex-row gap-3 w-full justify-center mt-2' }, [
+            reloadBtn,
+            el('a', { href: buildCallHref(), class: 'km-btn km-btn-secondary w-full sm:w-auto' }, [
+              iconPhone(18),
+              el('span', {}, [t(lang, 'callLabel')]),
+            ]),
+            el(
+              'a',
+              {
+                href: buildWhatsAppHref(),
+                target: '_blank',
+                rel: 'noopener noreferrer',
+                class: 'km-btn km-btn-secondary w-full sm:w-auto',
+              },
+              [iconWhatsApp(18), el('span', {}, [t(lang, 'whatsappLabel')])]
+            ),
+          ]),
+        ]),
+      ])
+    );
+  }
+
+  window.addEventListener('error', () => {
+    renderFatalFallback();
+  });
+  window.addEventListener('unhandledrejection', () => {
+    renderFatalFallback();
+  });
 
   function runWithViewTransition(fn: () => void): void {
     const fxTier = document.documentElement.getAttribute('data-fx');
@@ -480,7 +549,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
           el('div', { class: 'flex items-center gap-2' }, [
             iconAlertTriangle(18),
             el('span', {}, [
-              'Google Maps quota exceeded or API key needs attention. ',
+              `${t(lang, 'quotaBannerText')} `,
               el(
                 'a',
                 {
@@ -490,7 +559,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
                   class: 'underline font-semibold',
                   style: 'color: inherit;',
                 },
-                ['View quota troubleshooting']
+                [t(lang, 'quotaBannerLink')]
               ),
             ]),
           ]),
@@ -592,9 +661,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     );
     dismissBtn.addEventListener('click', () => {
       state.installDismissed = true;
-      try {
-        localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now()));
-      } catch {}
+      safeLocalSet(INSTALL_DISMISS_KEY, String(Date.now()));
       renderInstallBanner();
     });
 
@@ -1019,17 +1086,12 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     }
 
     // Live Google Maps Vaniyambadi Service Area (lazy-loaded on intersection)
-    const mapCanvas = el('div', { class: 'km-map-canvas flex items-center justify-center p-4 text-center' }, [
+    const mapCanvas = el('div', { class: 'km-map-canvas km-skeleton flex items-center justify-center p-4 text-center' }, [
       el('p', { class: 'text-sm font-medium', style: 'color: var(--text-secondary);' }, [
         t(lang, 'mapLoading'),
       ]),
     ]);
-
-    const selectedPinTitle = el('p', { class: 'font-semibold text-base' }, [CONFIG.SERVICE_AREA]);
-    const selectedPinAddr = el('p', { class: 'text-sm mt-0.5', style: 'color: var(--text-secondary);' }, [
-      t(lang, 'footerServiceAreaValue'),
-    ]);
-    let selectedAreaName: string = CONFIG.SERVICE_AREA;
+    const mapDebugSlot = el('div');
 
     const bookPinPlumbingBtn = el(
       'button',
@@ -1041,22 +1103,32 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       { type: 'button', class: 'km-btn km-btn-secondary w-full sm:w-auto', style: 'min-height: 48px; padding: 10px 18px;' },
       [t(lang, 'mapBookElectrical')]
     );
+    const openExternalMapsBtn = el(
+      'a',
+      {
+        href: `https://www.google.com/maps/search/?api=1&query=${CONFIG.SERVICE_AREA_CENTER.lat},${CONFIG.SERVICE_AREA_CENTER.lng}`,
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        class: 'km-btn km-btn-secondary w-full sm:w-auto',
+        style: 'min-height: 48px; padding: 10px 16px;',
+      },
+      [el('span', {}, [t(lang, 'mapOpenExternal')]), iconExternalLink(16)]
+    );
 
-    const bookFromPin = (serviceId: 'plumbing' | 'electrical') => {
+    const bookFromArea = (serviceId: 'plumbing' | 'electrical') => {
       const current = loadDraft();
-      current.area = selectedAreaName;
       current.city = CONFIG.SERVICE_AREA;
       saveDraft(current);
       navigate(`#/book/${serviceId}`);
     };
 
-    bookPinPlumbingBtn.addEventListener('click', () => bookFromPin('plumbing'));
-    bookPinElectricalBtn.addEventListener('click', () => bookFromPin('electrical'));
+    bookPinPlumbingBtn.addEventListener('click', () => bookFromArea('plumbing'));
+    bookPinElectricalBtn.addEventListener('click', () => bookFromArea('electrical'));
 
     const mapSelectionBar = el(
       'div',
       {
-        class: 'mt-4 p-4 rounded-xl flex flex-col md:flex-row md:items-center md:justify-between gap-4',
+        class: 'mt-4 p-4 rounded-xl flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4',
         style: 'background-color: var(--bg-surface-subtle); border: 1px solid var(--border-color);',
       },
       [
@@ -1064,12 +1136,15 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
           el('p', { class: 'text-xs font-semibold', style: 'color: var(--text-secondary);' }, [
             t(lang, 'mapSelectedArea'),
           ]),
-          selectedPinTitle,
-          selectedPinAddr,
+          el('p', { class: 'font-semibold text-base' }, [t(lang, 'footerServiceAreaValue')]),
+          el('p', { class: 'text-sm mt-0.5', style: 'color: var(--text-secondary);' }, [
+            t(lang, 'mapAreaRadiusNote', { km: CONFIG.SERVICE_AREA_RADIUS_KM }),
+          ]),
         ]),
-        el('div', { class: 'flex flex-col sm:flex-row gap-2.5 shrink-0' }, [
+        el('div', { class: 'flex flex-col sm:flex-row flex-wrap gap-2.5 shrink-0' }, [
           bookPinPlumbingBtn,
           bookPinElectricalBtn,
+          openExternalMapsBtn,
         ]),
       ]
     );
@@ -1078,38 +1153,36 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     let mapMounted = false;
 
     const showMapFallback = () => {
-      const retryBtn = el(
-        'button',
-        { type: 'button', class: 'km-btn km-btn-secondary mt-3', style: 'min-height: 48px;' },
-        [t(lang, 'mapRetryBtn')]
-      );
-      retryBtn.addEventListener('click', () => {
-        mapMounted = false;
-        void triggerMapMount();
+      mapCanvas.classList.remove('km-skeleton');
+      showFallback(mapCanvas, {
+        title: t(lang, 'mapFallbackTitle'),
+        desc: t(lang, 'mapFallbackDesc'),
+        retryLabel: t(lang, 'mapRetryBtn'),
+        externalLabel: t(lang, 'mapOpenExternal'),
+        onRetry: () => {
+          mapMounted = false;
+          mapCanvas.classList.add('km-skeleton');
+          mapCanvas.replaceChildren(
+            el('p', { class: 'text-sm font-medium', style: 'color: var(--text-secondary);' }, [
+              t(lang, 'mapLoading'),
+            ])
+          );
+          void triggerMapMount();
+        },
       });
-      mapCanvas.replaceChildren(
-        el('div', { class: 'max-w-md mx-auto flex flex-col items-center gap-2 p-4' }, [
-          iconMapPin(28),
-          el('p', { class: 'font-semibold text-base' }, [t(lang, 'mapFallbackTitle')]),
-          el('p', { class: 'text-sm', style: 'color: var(--text-secondary);' }, [t(lang, 'mapFallbackDesc')]),
-          retryBtn,
-        ])
-      );
     };
 
     const triggerMapMount = async () => {
       if (mapMounted) return;
       mapMounted = true;
-      disposeMapInstance = await mountVaniyambadiMap({
+      disposeMapInstance = await initServiceAreaMap({
         canvasEl: mapCanvas,
+        debugSlot: mapDebugSlot,
         lang,
-        onSelectPin: (pin: VaniyambadiPin) => {
-          selectedAreaName = pin.name || CONFIG.SERVICE_AREA;
-          selectedPinTitle.textContent = pin.name;
-          selectedPinAddr.textContent = pin.address;
-        },
-        onFallback: showMapFallback,
+        theme: state.theme,
+        onFallback: () => showMapFallback(),
       });
+      mapCanvas.classList.remove('km-skeleton');
     };
 
     const mapSection = el(
@@ -1122,9 +1195,10 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
             el('h2', { class: 'text-2xl sm:text-3xl font-semibold' }, [t(lang, 'mapHeading')]),
           ]),
           el('p', { class: 'mt-1.5 mb-4 text-base sm:text-lg', style: 'color: var(--text-secondary);' }, [
-            t(lang, 'mapSubheading'),
+            t(lang, 'mapSubheading', { km: CONFIG.SERVICE_AREA_RADIUS_KM }),
           ]),
           mapCanvas,
+          mapDebugSlot,
           mapSelectionBar,
         ]),
       ]
@@ -1219,6 +1293,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     const lang = state.lang;
     const draft = loadDraft();
     const idempotencyKey = getOrCreateIdempotencyKey();
+    let formState: BookingFormState = 'idle';
     let consent = false;
     let photos: CompressedPhoto[] = [];
     let errors: ErrorKeyMap = {};
@@ -1228,6 +1303,13 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       | { kind: 'busy' }
       | { kind: 'closed' }
       | { kind: 'error' } = null;
+    let pickerController: {
+      dispose: () => void;
+      clearPin: () => void;
+      locateMe: () => Promise<'ok' | 'denied' | 'timeout' | 'unsupported'>;
+      searchPlace?: (query: string) => Promise<void>;
+    } | null = null;
+    let pickerObserver: IntersectionObserver | null = null;
 
     const minDate = getIstDateString(0);
     const maxDate = getIstDateString(CONFIG.MAX_DAYS_AHEAD);
@@ -1391,8 +1473,8 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       }
 
       if (checkNode) {
-        const draftVal =
-          id in draft ? String((draft as unknown as Record<string, string>)[id] || '').trim() : '';
+        const raw = id in draft ? (draft as unknown as Record<string, unknown>)[id] : '';
+        const draftVal = raw == null ? '' : String(raw).trim();
         if (!errKey && fieldRequiredMap[id] && draftVal.length > 0) {
           checkNode.classList.remove('hidden');
         } else {
@@ -1869,7 +1951,239 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     }
 
     addTextField(sec3, 'landmark', 'landmarkLabel', 'landmarkPlaceholder', false, 80, 'off');
-    addTextField(sec3, 'mapsLink', 'mapsLinkLabel', 'mapsLinkPlaceholder', false, 300, 'off', 'mapsLinkHint');
+    const mapsLinkInput = addTextField(
+      sec3,
+      'mapsLink',
+      'mapsLinkLabel',
+      'mapsLinkPlaceholder',
+      false,
+      300,
+      'off',
+      'mapsLinkHint'
+    );
+
+    // Interactive Location Picker (optional pin + explicit tap geolocation)
+    {
+      const pickerCard = el(
+        'div',
+        {
+          class: 'mt-4 p-4 rounded-2xl',
+          style: 'background-color: var(--bg-surface-subtle); border: 1px solid var(--border-color);',
+        }
+      );
+
+      const pickerTitle = el('p', { class: 'font-semibold text-base' }, [t(lang, 'pickerHeading')]);
+      const pickerHint = el('p', { class: 'text-sm mt-1', style: 'color: var(--text-secondary);' }, [
+        t(lang, 'pickerHint'),
+      ]);
+
+      const locateBtn = el(
+        'button',
+        { type: 'button', class: 'km-btn km-btn-secondary w-full sm:w-auto', style: 'min-height: 48px;' },
+        [iconLocate(18), el('span', {}, [t(lang, 'pickerUseLocationBtn')])]
+      );
+      const clearPinBtn = el(
+        'button',
+        {
+          type: 'button',
+          class: `km-btn km-btn-secondary w-full sm:w-auto ${draft.lat !== null && draft.lng !== null ? '' : 'hidden'}`,
+          style: 'min-height: 48px;',
+        },
+        [iconClose(16), el('span', {}, [t(lang, 'pickerClearPinBtn')])]
+      );
+
+      const pickerCanvas = el('div', {
+        class: 'km-picker-canvas km-skeleton mt-3 flex items-center justify-center p-4 text-center',
+      }, [
+        el('p', { class: 'text-sm font-medium', style: 'color: var(--text-secondary);' }, [
+          t(lang, 'mapLoading'),
+        ]),
+      ]);
+      const pickerDebugSlot = el('div');
+
+      const pinCoordsText = el('p', {
+        class: `text-sm font-medium mt-2 tabular-nums ${draft.lat !== null && draft.lng !== null ? '' : 'hidden'}`,
+        style: 'color: var(--success-text);',
+      }, [
+        draft.lat !== null && draft.lng !== null
+          ? t(lang, 'pickerPickedNote', { lat: draft.lat, lng: draft.lng })
+          : '',
+      ]);
+
+      const pickerWarnNote = el('div', {
+        class: 'km-soft-note hidden',
+        role: 'note',
+      });
+
+      const pickerErrNote = el('div', {
+        class: 'km-error-msg hidden',
+        role: 'alert',
+      });
+
+      const showGeoStatus = (msg: string | null) => {
+        pickerErrNote.replaceChildren();
+        if (msg) {
+          pickerErrNote.appendChild(iconAlertTriangle(16));
+          pickerErrNote.appendChild(el('span', {}, [msg]));
+          pickerErrNote.classList.remove('hidden');
+        } else {
+          pickerErrNote.classList.add('hidden');
+        }
+      };
+
+      const syncPickerUi = (res: PickerResult, userTriggered: boolean) => {
+        draft.lat = res.lat;
+        draft.lng = res.lng;
+
+        if (res.lat !== null && res.lng !== null) {
+          draft.mapsLink = res.mapsLink;
+          mapsLinkInput.value = res.mapsLink;
+          setFieldError('mapsLink', validateField('mapsLink', draft, consent));
+          setFieldError('location', validateField('location', draft, consent));
+          pinCoordsText.textContent = t(lang, 'pickerPickedNote', {
+            lat: res.lat,
+            lng: res.lng,
+          });
+          pinCoordsText.classList.remove('hidden');
+          clearPinBtn.classList.remove('hidden');
+        } else {
+          if (userTriggered && draft.mapsLink.startsWith('https://www.google.com/maps?q=')) {
+            draft.mapsLink = '';
+            mapsLinkInput.value = '';
+          }
+          setFieldError('location', null);
+          pinCoordsText.textContent = '';
+          pinCoordsText.classList.add('hidden');
+          clearPinBtn.classList.add('hidden');
+        }
+
+        if (res.outsideArea) {
+          pickerWarnNote.textContent = t(lang, 'pickerOutsideNote', {
+            km: CONFIG.SERVICE_AREA_RADIUS_KM,
+          });
+          pickerWarnNote.classList.remove('hidden');
+        } else {
+          pickerWarnNote.classList.add('hidden');
+        }
+
+        saveDraft(draft);
+        updateProgressRail();
+      };
+
+      let pickerMounted = false;
+      const mountPickerMap = async () => {
+        if (pickerMounted) return;
+        pickerMounted = true;
+        pickerController = await initPicker({
+          canvasEl: pickerCanvas,
+          debugSlot: pickerDebugSlot,
+          lang,
+          theme: state.theme,
+          initialLat: draft.lat,
+          initialLng: draft.lng,
+          onChange: (res) => {
+            showGeoStatus(null);
+            syncPickerUi(res, true);
+          },
+          onFallback: () => {
+            pickerCanvas.classList.remove('km-skeleton');
+            showFallback(pickerCanvas, {
+              title: t(lang, 'mapFallbackTitle'),
+              desc: t(lang, 'pickerUnavailable'),
+              retryLabel: t(lang, 'mapRetryBtn'),
+              externalLabel: t(lang, 'mapOpenExternal'),
+              onRetry: () => {
+                pickerMounted = false;
+                pickerCanvas.classList.add('km-skeleton');
+                void mountPickerMap();
+              },
+            });
+          },
+        });
+        pickerCanvas.classList.remove('km-skeleton');
+      };
+
+      locateBtn.addEventListener('click', async () => {
+        showGeoStatus(null);
+        if (!pickerMounted) {
+          await mountPickerMap();
+        }
+        if (!pickerController) {
+          showGeoStatus(t(lang, 'pickerGeoUnsupported'));
+          return;
+        }
+        locateBtn.disabled = true;
+        const labelSpan = locateBtn.querySelector('span');
+        if (labelSpan) labelSpan.textContent = t(lang, 'pickerLocating');
+        const outcome = await pickerController.locateMe();
+        locateBtn.disabled = false;
+        if (labelSpan) labelSpan.textContent = t(lang, 'pickerUseLocationBtn');
+
+        if (outcome === 'denied') {
+          showGeoStatus(t(lang, 'pickerGeoDenied'));
+        } else if (outcome === 'timeout') {
+          showGeoStatus(t(lang, 'pickerGeoTimeout'));
+        } else if (outcome === 'unsupported') {
+          showGeoStatus(t(lang, 'pickerGeoUnsupported'));
+        }
+      });
+
+      clearPinBtn.addEventListener('click', () => {
+        showGeoStatus(null);
+        if (pickerController) {
+          pickerController.clearPin();
+        } else {
+          syncPickerUi({ lat: null, lng: null, mapsLink: '', outsideArea: false }, true);
+        }
+      });
+
+      pickerCard.appendChild(pickerTitle);
+      pickerCard.appendChild(pickerHint);
+
+      if (CONFIG.MAP_SEARCH_ENABLED) {
+        const searchInput = el('input', {
+          type: 'search',
+          class: 'km-input mt-3',
+          placeholder: t(lang, 'pickerSearchPlaceholder'),
+          'aria-label': t(lang, 'pickerSearchPlaceholder'),
+        });
+        searchInput.addEventListener('input', () => {
+          if (pickerController?.searchPlace) {
+            void pickerController.searchPlace(searchInput.value);
+          }
+        });
+        pickerCard.appendChild(searchInput);
+      }
+
+      pickerCard.appendChild(
+        el('div', { class: 'flex flex-col sm:flex-row flex-wrap gap-2.5 mt-3' }, [
+          locateBtn,
+          clearPinBtn,
+        ])
+      );
+      pickerCard.appendChild(pickerCanvas);
+      pickerCard.appendChild(pickerDebugSlot);
+      pickerCard.appendChild(pinCoordsText);
+      pickerCard.appendChild(pickerWarnNote);
+      pickerCard.appendChild(pickerErrNote);
+
+      sec3.appendChild(pickerCard);
+
+      if (typeof IntersectionObserver === 'function') {
+        pickerObserver = new IntersectionObserver(
+          (entries) => {
+            if (entries.some((e) => e.isIntersecting)) {
+              pickerObserver?.disconnect();
+              void mountPickerMap();
+            }
+          },
+          { rootMargin: '240px 0px' }
+        );
+        pickerObserver.observe(pickerCard);
+      } else {
+        void mountPickerMap();
+      }
+    }
     form.appendChild(sec3);
 
     /* ----- Section 4: Preferred Appointment ----- */
@@ -2161,6 +2475,8 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       window.visualViewport?.removeEventListener('resize', updateKeyboardVisibility);
       form.removeEventListener('focusin', onFocusIn);
       form.removeEventListener('focusout', onFocusOut);
+      if (pickerObserver) pickerObserver.disconnect();
+      if (pickerController) pickerController.dispose();
       photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
     };
 
@@ -2227,6 +2543,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
 
     function setSubmittingUi(submitting: boolean): void {
       state.isSubmitting = submitting;
+      formState = submitting ? 'submitting' : formState === 'success' ? 'success' : 'editing';
       submitBtn.disabled = submitting || !state.isOnline;
       submitBtn.replaceChildren();
       if (submitting) {
@@ -2240,11 +2557,12 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     }
 
     async function handleSubmit(): Promise<void> {
-      if (state.isSubmitting) return;
+      if (state.isSubmitting || formState === 'submitting') return;
       apiBannerState = null;
       renderApiBanner();
 
       if (!state.isOnline) {
+        formState = 'error';
         showToast(t(lang, 'errOfflineSubmit'));
         return;
       }
@@ -2256,6 +2574,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
 
       const firstBad = ORDERED_FIELDS.find((f) => Boolean(found[f]));
       if (firstBad) {
+        formState = 'error';
         const node = fieldInputNodes[firstBad];
         if (node) {
           node.focus();
@@ -2267,6 +2586,8 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       const normMobile = normalizeIndianMobile(draft.mobile);
       const normAlt = draft.altMobile.trim() ? normalizeIndianMobile(draft.altMobile) : '';
       if (!normMobile) return;
+
+      const coords = isValidLatLngPair(draft.lat, draft.lng);
 
       setSubmittingUi(true);
       try {
@@ -2288,6 +2609,8 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
           city: draft.city.trim(),
           landmark: draft.landmark.trim(),
           mapsLink: draft.mapsLink.trim(),
+          lat: coords.ok && coords.lat !== undefined ? coords.lat : undefined,
+          lng: coords.ok && coords.lng !== undefined ? coords.lng : undefined,
           date: draft.date.trim(),
           slot: draft.slot as 'morning' | 'afternoon' | 'evening',
           lang,
@@ -2297,15 +2620,14 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         });
 
         if (result.ok) {
+          formState = 'success';
           const saved: SavedBooking = {
             bookingId: result.bookingId,
             service: svc.id,
             lang,
             time: new Date().toISOString(),
           };
-          try {
-            localStorage.setItem(LAST_BOOKING_KEY, JSON.stringify(saved));
-          } catch {}
+          safeLocalSet(LAST_BOOKING_KEY, JSON.stringify(saved));
           clearDraft();
           clearIdempotencyKey();
           state.isSubmitting = false;
@@ -2313,6 +2635,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
           return;
         }
 
+        formState = 'error';
         if (result.code === 'INVALID') {
           const serverFields = result.fields || [];
           serverFields.forEach((f) => {
@@ -2343,8 +2666,14 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       }
     }
 
-    form.addEventListener('input', updateProgressRail);
-    form.addEventListener('change', updateProgressRail);
+    form.addEventListener('input', () => {
+      if (formState === 'idle') formState = 'editing';
+      updateProgressRail();
+    });
+    form.addEventListener('change', () => {
+      if (formState === 'idle') formState = 'editing';
+      updateProgressRail();
+    });
     updateProgressRail();
 
     form.addEventListener('submit', (e) => {

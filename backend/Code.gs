@@ -10,6 +10,7 @@
  *
  * Script Properties used (Project Settings -> Script Properties):
  *   - SHEET_ID
+ *   - DRIVE_ROOT_FOLDER_ID (optional parent folder ID; created automatically if blank)
  *   - PHOTOS_FOLDER_ID
  *   - BACKUPS_FOLDER_ID
  *   - TELEGRAM_TOKEN
@@ -41,6 +42,8 @@ var BOOKINGS_HEADERS = [
   'Area',
   'City',
   'Landmark',
+  'Latitude',
+  'Longitude',
   'Maps Link',
   'Preferred Date',
   'Time Slot',
@@ -147,8 +150,20 @@ function setup() {
     props.setProperty('SHEET_ID', sheetId);
   }
 
-  // 2. Provision Drive folder hierarchy: KindMate Business > Bookings Photos, Backups
-  var rootFolder = getOrCreateFolder_(DriveApp.getRootFolder(), 'KindMate Business');
+  // 2. Provision Drive folder hierarchy inside DRIVE_ROOT_FOLDER_ID (or KindMate Business)
+  var rootFolderId = props.getProperty('DRIVE_ROOT_FOLDER_ID');
+  var rootFolder = null;
+  if (rootFolderId) {
+    try {
+      rootFolder = DriveApp.getFolderById(rootFolderId);
+    } catch (rootErr) {
+      rootFolder = null;
+    }
+  }
+  if (!rootFolder) {
+    rootFolder = getOrCreateFolder_(DriveApp.getRootFolder(), 'KindMate Business');
+    props.setProperty('DRIVE_ROOT_FOLDER_ID', rootFolder.getId());
+  }
   var photosFolder = getOrCreateFolderByProp_(props, 'PHOTOS_FOLDER_ID', rootFolder, 'Bookings Photos');
   var backupsFolder = getOrCreateFolderByProp_(props, 'BACKUPS_FOLDER_ID', rootFolder, 'Backups');
   getOrCreateFolder_(rootFolder, 'Business Documents');
@@ -234,6 +249,7 @@ function setup() {
   Logger.log('=== KindMate setup() complete ===');
   Logger.log('Spreadsheet URL: ' + ss.getUrl());
   Logger.log('SHEET_ID: ' + sheetId);
+  Logger.log('DRIVE_ROOT_FOLDER_ID: ' + rootFolder.getId());
   Logger.log('PHOTOS_FOLDER_ID: ' + photosFolder.getId());
   Logger.log('BACKUPS_FOLDER_ID: ' + backupsFolder.getId());
   Logger.log('--- MANUAL CHECKLIST ---');
@@ -439,6 +455,8 @@ function doPost(e) {
       setRowByHeader_(newRow, headerMap, 'Area', sanitizeCell_(clean.area));
       setRowByHeader_(newRow, headerMap, 'City', sanitizeCell_(clean.city));
       setRowByHeader_(newRow, headerMap, 'Landmark', sanitizeCell_(clean.landmark));
+      setRowByHeader_(newRow, headerMap, 'Latitude', clean.lat !== null ? clean.lat : '');
+      setRowByHeader_(newRow, headerMap, 'Longitude', clean.lng !== null ? clean.lng : '');
       setRowByHeader_(newRow, headerMap, 'Maps Link', sanitizeCell_(clean.mapsLink));
       setRowByHeader_(newRow, headerMap, 'Preferred Date', clean.date);
       setRowByHeader_(newRow, headerMap, 'Time Slot', clean.slot);
@@ -470,18 +488,50 @@ function doPost(e) {
       lock.releaseLock();
     }
 
-    // Step 9: Outside lock — save photos into Drive folder, locate row via TextFinder
-    if (decodedPhotos.length > 0 && photoFolder) {
+    // Step 9: Outside lock — save details.json + photos into private Drive folder, locate row via TextFinder
+    if (photoFolder) {
       try {
-        for (var i = 0; i < decodedPhotos.length; i++) {
-          var item = decodedPhotos[i];
-          var blob = Utilities.newBlob(item.bytes, item.mime, item.filename);
-          photoFolder.createFile(blob);
+        var detailsSnapshot = {
+          bookingId: bookingId,
+          submittedAt: Utilities.formatDate(now, TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX"),
+          service: clean.service,
+          urgent: clean.urgent,
+          fullName: clean.fullName,
+          mobile: clean.mobile,
+          altMobile: clean.altMobile,
+          problem: clean.problem,
+          notes: clean.notes,
+          house: clean.house,
+          street: clean.street,
+          area: clean.area,
+          city: clean.city,
+          landmark: clean.landmark,
+          lat: clean.lat,
+          lng: clean.lng,
+          mapsLink: clean.mapsLink,
+          preferredDate: clean.date,
+          timeSlot: clean.slot,
+          lang: clean.lang,
+          consentVersion: clean.consentVersion,
+          photoCount: decodedPhotos.length
+        };
+        photoFolder.createFile('details.json', JSON.stringify(detailsSnapshot, null, 2), MimeType.PLAIN_TEXT);
+      } catch (detailsErr) {
+        logEvent(bookingId, 'DETAILS_JSON', detailsErr && detailsErr.message ? detailsErr.message : 'details.json save failed', 'ERROR');
+      }
+
+      if (decodedPhotos.length > 0) {
+        try {
+          for (var i = 0; i < decodedPhotos.length; i++) {
+            var item = decodedPhotos[i];
+            var blob = Utilities.newBlob(item.bytes, item.mime, item.filename);
+            photoFolder.createFile(blob);
+          }
+          updateBookingFieldById_(bookingsSheet, bookingId, 'Photo Status', 'DONE');
+        } catch (photoErr) {
+          updateBookingFieldById_(bookingsSheet, bookingId, 'Photo Status', 'PHOTO_FAILED');
+          logEvent(bookingId, 'PHOTO_UPLOAD', photoErr && photoErr.message ? photoErr.message : 'Photo save failed', 'ERROR');
         }
-        updateBookingFieldById_(bookingsSheet, bookingId, 'Photo Status', 'DONE');
-      } catch (photoErr) {
-        updateBookingFieldById_(bookingsSheet, bookingId, 'Photo Status', 'PHOTO_FAILED');
-        logEvent(bookingId, 'PHOTO_UPLOAD', photoErr && photoErr.message ? photoErr.message : 'Photo save failed', 'ERROR');
       }
     }
 
@@ -778,6 +828,8 @@ function purgeOldData(dryRun) {
     'Area',
     'City',
     'Landmark',
+    'Latitude',
+    'Longitude',
     'Maps Link',
     'Problem',
     'Customer Notes'
@@ -1044,8 +1096,17 @@ function validatePayload_(p, activeServices, maxPhotos, expectedConsentVersion) 
     fields.push('landmark');
   }
 
+  // lat / lng: both omitted or both valid finite India numbers, rounded to 6 decimals
+  var coordCheck = validateLatLng_(p.lat, p.lng);
+  if (!coordCheck.ok) {
+    fields.push('location');
+  }
+
   // mapsLink: optional up to 300, https and allow-listed Google Maps hosts
   var mapsLink = String(p.mapsLink || '').trim();
+  if (mapsLink === '' && coordCheck.ok && coordCheck.lat !== null && coordCheck.lng !== null) {
+    mapsLink = 'https://www.google.com/maps?q=' + coordCheck.lat + ',' + coordCheck.lng;
+  }
   if (mapsLink !== '') {
     if (mapsLink.length > 300 || !isValidMapsUrl_(mapsLink)) {
       fields.push('mapsLink');
@@ -1106,6 +1167,8 @@ function validatePayload_(p, activeServices, maxPhotos, expectedConsentVersion) 
       area: area,
       city: city,
       landmark: landmark,
+      lat: coordCheck.lat,
+      lng: coordCheck.lng,
       mapsLink: mapsLink,
       date: dateStr,
       slot: slot,
@@ -1114,6 +1177,30 @@ function validatePayload_(p, activeServices, maxPhotos, expectedConsentVersion) 
       idempotencyKey: idempotencyKey,
       photos: photos
     }
+  };
+}
+
+function validateLatLng_(rawLat, rawLng) {
+  var hasLat = rawLat !== undefined && rawLat !== null && String(rawLat).trim() !== '';
+  var hasLng = rawLng !== undefined && rawLng !== null && String(rawLng).trim() !== '';
+  if (!hasLat && !hasLng) {
+    return { ok: true, lat: null, lng: null };
+  }
+  if (hasLat !== hasLng) {
+    return { ok: false, lat: null, lng: null };
+  }
+  var lat = Number(rawLat);
+  var lng = Number(rawLng);
+  if (!isFinite(lat) || !isFinite(lng)) {
+    return { ok: false, lat: null, lng: null };
+  }
+  if (lat < 6 || lat > 37 || lng < 68 || lng > 98) {
+    return { ok: false, lat: null, lng: null };
+  }
+  return {
+    ok: true,
+    lat: Math.round(lat * 1000000) / 1000000,
+    lng: Math.round(lng * 1000000) / 1000000
   };
 }
 
@@ -1390,9 +1477,21 @@ function ensureSheetWithHeaders_(ss, tabName, headers) {
   }
   if (sheet.getLastRow() === 0) {
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  } else {
+    var existingMap = buildHeaderMap_(sheet);
+    var missing = [];
+    for (var i = 0; i < headers.length; i++) {
+      if (!existingMap[headers[i]]) {
+        missing.push(headers[i]);
+      }
+    }
+    if (missing.length > 0) {
+      var startCol = sheet.getLastColumn() + 1;
+      sheet.getRange(1, startCol, 1, missing.length).setValues([missing]);
+    }
   }
   sheet.setFrozenRows(1);
-  sheet.getRange(1, 1, 1, headers.length)
+  sheet.getRange(1, 1, 1, sheet.getLastColumn())
     .setFontWeight('bold')
     .setBackground('#3C1D11')
     .setFontColor('#EDC497');
@@ -1483,4 +1582,56 @@ function ensureTrigger_(handlerName, createFn) {
     }
   }
   createFn();
+}
+
+/**
+ * Manual validator smoke test runnable directly from the Apps Script editor.
+ * Does not write to Sheets or Drive.
+ */
+function selfTest() {
+  var passed = 0;
+  var failed = 0;
+  function assert(label, cond) {
+    if (cond) {
+      passed++;
+    } else {
+      failed++;
+      Logger.log('FAIL: ' + label);
+    }
+  }
+
+  assert('Mobile +91 space', normalizeIndianMobile_('+91 98765 43210') === '+919876543210');
+  assert('Mobile leading 0', normalizeIndianMobile_('09876543210') === '+919876543210');
+  assert('Mobile fake repeated digits rejected', normalizeIndianMobile_('9999999999') === null);
+  assert('Mobile starts with 5 rejected', normalizeIndianMobile_('5123456789') === null);
+
+  var todayIst = Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd');
+  var yesterdayIst = Utilities.formatDate(new Date(Date.now() - 86400000), TIMEZONE, 'yyyy-MM-dd');
+  var plus61Ist = Utilities.formatDate(new Date(Date.now() + 61 * 86400000), TIMEZONE, 'yyyy-MM-dd');
+  assert('Date today accepted', isValidIstBookingDate_(todayIst) === true);
+  assert('Date yesterday rejected', isValidIstBookingDate_(yesterdayIst) === false);
+  assert('Date +61 days rejected', isValidIstBookingDate_(plus61Ist) === false);
+
+  var validCoords = validateLatLng_(12.6819004, 78.6203006);
+  assert('Valid India coords rounded', validCoords.ok === true && validCoords.lat === 12.6819 && validCoords.lng === 78.620301);
+  assert('Single lat without lng rejected', validateLatLng_(12.68, null).ok === false);
+  assert('Outside India lat rejected', validateLatLng_(51.5, -0.12).ok === false);
+
+  assert('Formula sanitize =', sanitizeCell_('=CMD|calc!A0').indexOf("'") === 0);
+  assert('Formula sanitize +', sanitizeCell_('+1+1') === "'+1+1");
+  assert('Valid maps.app.goo.gl accepted', isValidMapsUrl_('https://maps.app.goo.gl/abc123') === true);
+  assert('HTTP maps rejected', isValidMapsUrl_('http://www.google.com/maps') === false);
+  assert('Non-google maps rejected', isValidMapsUrl_('https://evil.com/maps') === false);
+
+  var jpegB64 = Utilities.base64Encode([-1, -40, -1, -32, 0, 16, 74, 70, 73, 70, 0, 1]);
+  var pngB64 = Utilities.base64Encode([-119, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+  var badB64 = Utilities.base64Encode([60, 115, 118, 103, 62, 10, 10, 10, 10, 10, 10, 10]);
+  assert('Magic bytes JPEG ok', Boolean(decodeAndVerifyPhoto_({ data: jpegB64 }, 1)));
+  assert('Magic bytes PNG ok', Boolean(decodeAndVerifyPhoto_({ data: pngB64 }, 2)));
+  assert('Magic bytes SVG rejected', decodeAndVerifyPhoto_({ data: badB64 }, 3) === null);
+
+  Logger.log('KindMate selfTest finished: ' + passed + ' passed, ' + failed + ' failed.');
+  if (failed > 0) {
+    throw new Error('selfTest failed (' + failed + ' assertions)');
+  }
 }

@@ -1,3 +1,17 @@
+/**
+ * Central application configuration (`src/config.ts`).
+ *
+ * Purpose:
+ *   Single place to configure deployment URLs, support contacts, service-area
+ *   map center/radius, retention constants, Turnstile spam check, and progressive
+ *   motion/video feature flags.
+ *
+ * Public exports:
+ *   - TimeSlotConfig
+ *   - CONFIG
+ *   - warnPlaceholderConfig
+ */
+
 export interface TimeSlotConfig {
   id: 'morning' | 'afternoon' | 'evening';
   hoursEn: string;
@@ -15,6 +29,17 @@ export const CONFIG = {
   CALL_NUMBER: '+919999999999',
 
   SERVICE_AREA: 'Vaniyambadi',
+  // Verify exact launch-point coordinates on Google Maps before going live
+  SERVICE_AREA_CENTER: {
+    lat: 12.6819,
+    lng: 78.6203,
+  },
+  SERVICE_AREA_RADIUS_KM: 15,
+
+  // Map feature flags
+  MAP_SEARCH_ENABLED: false,
+  MAP_DEBUG_DEFAULT: false,
+
   CONSENT_VERSION: '2026-12-v1',
 
   // Optional Cloudflare Turnstile site key; leave empty '' to keep Turnstile disabled
@@ -62,7 +87,7 @@ export function warnPlaceholderConfig(): void {
   if (CONFIG.GRIEVANCE.nameEn.includes('Placeholder')) {
     warnings.push('GRIEVANCE contact is still a placeholder in src/config.ts');
   }
-  if (warnings.length > 0) {
+  if (warnings.length > 0 && import.meta.env?.DEV) {
     console.warn('[KindMate Config] Placeholders detected before launch:\n - ' + warnings.join('\n - '));
   }
 }

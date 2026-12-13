@@ -1,3 +1,16 @@
+/**
+ * Client-side image compression and EXIF/GPS stripping (`src/photo.ts`).
+ *
+ * Purpose:
+ *   Validates raw photo size (<= 15 MB), normalizes orientation via
+ *   `createImageBitmap`, resizes longest side <= 1280px, re-encodes as JPEG
+ *   <= 400 KB through `<canvas>` (stripping EXIF/GPS metadata), and returns
+ *   base64 data plus a revocable preview URL.
+ *
+ * Public exports:
+ *   - CompressedPhoto, compressPhotoFile
+ */
+
 export interface CompressedPhoto {
   id: string;
   name: string;

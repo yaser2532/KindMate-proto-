@@ -1,3 +1,19 @@
+/**
+ * Client-side booking validation & coordinate utilities (`src/validation.ts`).
+ *
+ * Purpose:
+ *   Validates every booking field strictly before submit, formats India
+ *   Standard Time (Asia/Kolkata) dates, normalizes Indian mobile numbers,
+ *   validates Maps URLs and India bounding-box coordinates, and provides the
+ *   pure sheet-formula sanitizer. Mirrors `backend/Code.gs` rules.
+ *
+ * Public exports:
+ *   - BookingFieldId, BookingDraft, ErrorKeyMap, ORDERED_FIELDS
+ *   - getIstDateString, normalizeIndianMobile, isValidMapsUrl, isValidBookingDate
+ *   - roundCoord6, isValidLatLngPair, distanceKm, isPinOutsideServiceArea
+ *   - isCityOutsideServiceArea, sanitizeCellForSheet, validateField, validateAll
+ */
+
 import { CONFIG } from './config';
 
 export type BookingFieldId =
@@ -14,6 +30,7 @@ export type BookingFieldId =
   | 'city'
   | 'landmark'
   | 'mapsLink'
+  | 'location'
   | 'date'
   | 'slot'
   | 'notes'
@@ -32,6 +49,8 @@ export interface BookingDraft {
   city: string;
   landmark: string;
   mapsLink: string;
+  lat: number | null;
+  lng: number | null;
   date: string;
   slot: '' | 'morning' | 'afternoon' | 'evening';
   notes: string;
@@ -39,7 +58,6 @@ export interface BookingDraft {
 
 export function getIstDateString(offsetDays = 0): string {
   const now = new Date(Date.now() + offsetDays * 86400000);
-  // Format explicitly in Asia/Kolkata so phone clock/timezone quirks don't shift today's date
   try {
     const parts = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Kolkata',
@@ -51,7 +69,9 @@ export function getIstDateString(offsetDays = 0): string {
     const m = parts.find((p) => p.type === 'month')?.value;
     const d = parts.find((p) => p.type === 'day')?.value;
     if (y && m && d) return `${y}-${m}-${d}`;
-  } catch {}
+  } catch {
+    // Fallback to UTC+05:30 math if Intl timezone fails
+  }
   const utc = new Date(now.getTime() + 330 * 60000);
   return utc.toISOString().slice(0, 10);
 }
@@ -90,6 +110,46 @@ export function isValidMapsUrl(urlStr: string): boolean {
   }
 }
 
+export function roundCoord6(n: number): number {
+  return Math.round(n * 1e6) / 1e6;
+}
+
+export function isValidLatLngPair(
+  lat: unknown,
+  lng: unknown
+): { ok: boolean; lat?: number; lng?: number } {
+  const hasLat = lat !== undefined && lat !== null && lat !== '';
+  const hasLng = lng !== undefined && lng !== null && lng !== '';
+  if (!hasLat && !hasLng) return { ok: true };
+  if (hasLat !== hasLng) return { ok: false };
+
+  const latNum = typeof lat === 'number' ? lat : Number(lat);
+  const lngNum = typeof lng === 'number' ? lng : Number(lng);
+  if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return { ok: false };
+  if (latNum < 6 || latNum > 37 || lngNum < 68 || lngNum > 98) return { ok: false };
+
+  return { ok: true, lat: roundCoord6(latNum), lng: roundCoord6(lngNum) };
+}
+
+export function distanceKm(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number }
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const s1 = Math.sin(dLat / 2);
+  const s2 = Math.sin(dLng / 2);
+  const c =
+    s1 * s1 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * s2 * s2;
+  return 2 * R * Math.atan2(Math.sqrt(c), Math.sqrt(1 - c));
+}
+
+export function isPinOutsideServiceArea(lat: number, lng: number): boolean {
+  return distanceKm(CONFIG.SERVICE_AREA_CENTER, { lat, lng }) > CONFIG.SERVICE_AREA_RADIUS_KM;
+}
+
 export function isValidBookingDate(dateStr: string): boolean {
   const m = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return false;
@@ -97,7 +157,11 @@ export function isValidBookingDate(dateStr: string): boolean {
   const mo = Number(m[2]);
   const d = Number(m[3]);
   const check = new Date(Date.UTC(y, mo - 1, d));
-  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d) {
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== mo - 1 ||
+    check.getUTCDate() !== d
+  ) {
     return false;
   }
   const minStr = getIstDateString(0);
@@ -108,6 +172,14 @@ export function isValidBookingDate(dateStr: string): boolean {
 export function isCityOutsideServiceArea(city: string): boolean {
   const c = city.trim().toLowerCase();
   return c !== '' && c !== CONFIG.SERVICE_AREA.toLowerCase();
+}
+
+export function sanitizeCellForSheet(value: string): string {
+  const str = String(value ?? '').trim();
+  if (str && /^[=+\-@]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
 }
 
 export type ErrorKeyMap = Partial<Record<BookingFieldId, string>>;
@@ -171,6 +243,9 @@ export function validateField(
       if (val.length > 300 || !isValidMapsUrl(val)) return 'errMapsLink';
       return null;
     }
+    case 'location': {
+      return isValidLatLngPair(draft.lat, draft.lng).ok ? null : 'errLocation';
+    }
     case 'date': {
       return isValidBookingDate(draft.date.trim()) ? null : 'errDate';
     }
@@ -200,6 +275,7 @@ export const ORDERED_FIELDS: readonly BookingFieldId[] = [
   'area',
   'city',
   'landmark',
+  'location',
   'mapsLink',
   'date',
   'slot',

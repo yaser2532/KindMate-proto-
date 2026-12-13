@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Page Not Found — KindMate</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Tamil', 'Nirmala UI', Latha, sans-serif;
+        background-color: #FBEAD0;
+        color: #3C1D11;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+      @media (prefers-color-scheme: dark) {
+        body { background-color: #220E06; color: #FBEAD0; }
+        .card { background-color: #3C1D11 !important; border-color: #613420 !important; }
+        .sub { color: #D8A575 !important; }
+        .btn { background-color: #EDC497 !important; color: #220E06 !important; }
+      }
+      .card {
+        max-width: 440px;
+        width: 100%;
+        background-color: #FFFFFF;
+        border: 1px solid #E8D2B8;
+        border-radius: 18px;
+        padding: 28px;
+        text-align: center;
+      }
+      h1 { font-size: 1.4rem; margin: 0 0 10px; }
+      .sub { color: #613420; line-height: 1.6; margin: 0 0 16px; }
+      .btn {
+        display: inline-block;
+        min-height: 48px;
+        padding: 12px 22px;
+        border-radius: 14px;
+        background-color: #3C1D11;
+        color: #EDC497;
+        font-weight: 600;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1>Page not found</h1>
+      <p class="sub">
+        The page you opened does not exist. Return to the KindMate home page to request a service in Vaniyambadi.
+      </p>
+      <p class="sub" lang="ta">
+        நீங்கள் தேடிய பக்கம் இல்லை. வாணியம்பாடியில் சேவை பதிவு செய்ய முகப்புப் பக்கத்திற்குச் செல்லவும்.
+      </p>
+      <a class="btn" href="./">Back to Home / முகப்புக்குச் செல்ல</a>
+    </main>
+  </body>
+</html>

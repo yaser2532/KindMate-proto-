@@ -1,3 +1,14 @@
+/**
+ * Service catalog definitions (`src/services.ts`).
+ *
+ * Purpose:
+ *   Defines Phase 1 home-service categories (Plumbing and Electrical) with
+ *   bilingual names, descriptions, image paths, and tap-to-fill problem chips.
+ *
+ * Public exports:
+ *   - ServiceId, ProblemChip, ServiceDefinition, SERVICES, getServiceById
+ */
+
 export type ServiceId = 'plumbing' | 'electrical';
 
 export interface ProblemChip {

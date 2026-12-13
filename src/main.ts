@@ -1,3 +1,12 @@
+/**
+ * Application bootstrap (`src/main.ts`).
+ *
+ * Purpose:
+ *   Loads core styles, exposes motion feature flags for `public/fx.js`,
+ *   attaches Google Maps auth/quota diagnostics listeners, starts the KindMate
+ *   SPA controller, and registers the service worker (`./sw.js`).
+ */
+
 import './styles.css';
 import { CONFIG } from './config';
 import { startApp } from './app';

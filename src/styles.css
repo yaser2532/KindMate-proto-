@@ -257,8 +257,10 @@ html[lang="ta"] h3 {
   align-items: center;
   justify-content: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   min-height: 50px;
-  padding: 13px 22px;
+  padding: 13px 20px;
   border-radius: 16px;
   font-family: inherit;
   font-size: clamp(0.95rem, 3.2vw, 1.0625rem);
@@ -276,6 +278,7 @@ html[lang="ta"] h3 {
     color 180ms ease,
     border-color 180ms ease;
   text-align: center;
+  overflow-wrap: break-word;
 }
 
 .km-btn:active:not(:disabled) {
@@ -816,21 +819,69 @@ html.dark .km-select {
   }
 }
 
-/* Live Google Map container (explicit height to prevent 0x0 collapse) */
+/* Live Google Map & Booking Picker containers (explicit responsive height to prevent 0x0 collapse) */
 .km-map-canvas {
+  position: relative;
   width: 100%;
-  height: 360px;
-  min-height: 320px;
+  height: clamp(240px, 45svh, 420px);
+  min-height: 240px;
   border-radius: 18px;
   overflow: hidden;
   border: 1px solid var(--glass-border);
   background-color: var(--bg-surface-subtle);
 }
 
-@media (min-width: 768px) {
-  .km-map-canvas {
-    height: 440px;
+.km-picker-canvas {
+  position: relative;
+  width: 100%;
+  height: clamp(240px, 38svh, 360px);
+  min-height: 240px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  background-color: var(--bg-surface-subtle);
+}
+
+/* Shimmer skeleton while lazy Maps or media load */
+.km-skeleton {
+  background-image: linear-gradient(
+    110deg,
+    transparent 20%,
+    var(--glass-highlight) 50%,
+    transparent 80%
+  );
+  background-size: 200% 100%;
+  animation: km-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes km-shimmer {
+  0% {
+    background-position: 200% 0;
   }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .km-skeleton {
+    animation: none;
+    background-image: none;
+  }
+}
+
+/* Compact diagnostic box rendered only when ?mapdebug=1 is present */
+.km-map-debug {
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px dashed var(--border-color);
+  background-color: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .km-map-pin-badge {
@@ -920,13 +971,34 @@ footer {
 
 /* Small phones (280px - 359px) */
 @media (max-width: 359px) {
+  .km-header-inner {
+    gap: 6px;
+  }
   .km-lang-btn {
     padding: 6px 8px;
     font-size: 0.84rem;
   }
+  .km-btn {
+    padding: 12px 14px;
+  }
   .km-photo-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* Prevent horizontal overflow on grid/flex children and long URLs */
+.km-card,
+.km-field,
+.km-soft-note,
+.km-error-msg {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.km-soft-note,
+.km-error-msg,
+a {
+  overflow-wrap: anywhere;
 }
 
 /* Typography helpers */
@@ -943,8 +1015,9 @@ h1, h2, h3 {
   letter-spacing: -0.025em;
 }
 
-p {
+p, li {
   margin: 0;
+  text-wrap: pretty;
 }
 
 .tabular-nums {

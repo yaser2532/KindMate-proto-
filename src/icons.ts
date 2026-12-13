@@ -1,3 +1,18 @@
+/**
+ * Inline SVG UI icons and lightweight 3D illustrations (`src/icons.ts`).
+ *
+ * Purpose:
+ *   Creates crisp DOM SVG nodes (`createElementNS`) without `innerHTML` for
+ *   buttons, status alerts, hero 3D diorama, service illustration fallbacks,
+ *   and the lightweight clay tool sprite.
+ *
+ * Public exports:
+ *   - iconSun, iconMoon, iconWhatsApp, iconPhone, iconCheckCircle
+ *   - iconAlertTriangle, iconArrowRight, iconCamera, iconCopy, iconClose
+ *   - iconMapPin, iconLocate, iconExternalLink, iconRefresh, iconValidCheck
+ *   - hero3dSceneSvg, serviceIllustrationSvg, claySpriteSvg, clayIconUse
+ */
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function createSvg(width: number, height: number, viewBox = '0 0 24 24', ariaHidden = true): SVGSVGElement {
@@ -344,11 +359,59 @@ export function iconMapPin(size = 20): SVGSVGElement {
   return svg;
 }
 
-export function iconPlay(size = 20): SVGSVGElement {
+export function iconLocate(size = 18): SVGSVGElement {
   const svg = createSvg(size, size);
-  addEl(svg, 'polygon', {
-    points: '7,5 19,12 7,19',
-    fill: 'currentColor',
+  addEl(svg, 'circle', { cx: '12', cy: '12', r: '4', stroke: 'currentColor', 'stroke-width': '2' });
+  addEl(svg, 'line', { x1: '12', y1: '2', x2: '12', y2: '5', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
+  addEl(svg, 'line', { x1: '12', y1: '19', x2: '12', y2: '22', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
+  addEl(svg, 'line', { x1: '2', y1: '12', x2: '5', y2: '12', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
+  addEl(svg, 'line', { x1: '19', y1: '12', x2: '22', y2: '12', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
+  return svg;
+}
+
+export function iconExternalLink(size = 16): SVGSVGElement {
+  const svg = createSvg(size, size);
+  addEl(svg, 'path', {
+    d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6',
+    stroke: 'currentColor',
+    'stroke-width': '2',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+  });
+  addEl(svg, 'polyline', {
+    points: '15 3 21 3 21 9',
+    stroke: 'currentColor',
+    'stroke-width': '2',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+  });
+  addEl(svg, 'line', {
+    x1: '10',
+    y1: '14',
+    x2: '21',
+    y2: '3',
+    stroke: 'currentColor',
+    'stroke-width': '2',
+    'stroke-linecap': 'round',
+  });
+  return svg;
+}
+
+export function iconRefresh(size = 18): SVGSVGElement {
+  const svg = createSvg(size, size);
+  addEl(svg, 'path', {
+    d: 'M21 12a9 9 0 1 1-3-6.7L21 8',
+    stroke: 'currentColor',
+    'stroke-width': '2',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+  });
+  addEl(svg, 'polyline', {
+    points: '21 3 21 8 16 8',
+    stroke: 'currentColor',
+    'stroke-width': '2',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
   });
   return svg;
 }

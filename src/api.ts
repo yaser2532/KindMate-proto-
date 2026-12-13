@@ -1,4 +1,19 @@
+/**
+ * Booking submission API client (`src/api.ts`).
+ *
+ * Purpose:
+ *   Sends booking requests to the standalone Google Apps Script Web App (`/exec`)
+ *   using `Content-Type: text/plain;charset=utf-8` (avoiding CORS preflights),
+ *   manages idempotency keys across retries, enforces a 60s timeout, and
+ *   retries transient network errors once after 3 seconds.
+ *
+ * Public exports:
+ *   - BookingPhotoPayload, BookingRequestPayload, ApiResponse
+ *   - getOrCreateIdempotencyKey, clearIdempotencyKey, submitBookingRequest
+ */
+
 import { CONFIG } from './config';
+import { safeSessionGet, safeSessionRemove, safeSessionSet } from './storage';
 
 export interface BookingPhotoPayload {
   name: string;
@@ -24,6 +39,8 @@ export interface BookingRequestPayload {
   city: string;
   landmark: string;
   mapsLink: string;
+  lat?: number;
+  lng?: number;
   date: string;
   slot: 'morning' | 'afternoon' | 'evening';
   lang: 'en' | 'ta';
@@ -39,28 +56,22 @@ export type ApiResponse =
 const IDEM_STORAGE_KEY = 'km_idempotency_key';
 
 export function getOrCreateIdempotencyKey(): string {
-  try {
-    const existing = sessionStorage.getItem(IDEM_STORAGE_KEY);
-    if (existing && existing.length >= 8) {
-      return existing;
-    }
-  } catch {}
+  const existing = safeSessionGet(IDEM_STORAGE_KEY);
+  if (existing && existing.length >= 8) {
+    return existing;
+  }
 
   const created =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
       : 'km-' + Date.now() + '-' + Math.random().toString(36).slice(2, 12);
 
-  try {
-    sessionStorage.setItem(IDEM_STORAGE_KEY, created);
-  } catch {}
+  safeSessionSet(IDEM_STORAGE_KEY, created);
   return created;
 }
 
 export function clearIdempotencyKey(): void {
-  try {
-    sessionStorage.removeItem(IDEM_STORAGE_KEY);
-  } catch {}
+  safeSessionRemove(IDEM_STORAGE_KEY);
 }
 
 function waitMs(ms: number): Promise<void> {

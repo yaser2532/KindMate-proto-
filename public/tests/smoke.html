@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KindMate — Browser Smoke Tests</title>
+    <style>
+      body {
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        background: #fbead0;
+        color: #3c1d11;
+        margin: 0;
+        padding: 24px 16px;
+        line-height: 1.5;
+      }
+      main {
+        max-width: 780px;
+        margin: 0 auto;
+        background: #ffffff;
+        border: 1px solid #e8d2b8;
+        border-radius: 18px;
+        padding: 24px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 1.4rem;
+      }
+      .summary {
+        padding: 12px 16px;
+        border-radius: 12px;
+        font-weight: 600;
+        margin-bottom: 18px;
+      }
+      .pass {
+        background: #f0fdf4;
+        color: #14532d;
+        border: 1px solid #86efac;
+      }
+      .fail {
+        background: #fef2f2;
+        color: #991b1b;
+        border: 1px solid #fca5a5;
+      }
+      ul {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        display: grid;
+        gap: 8px;
+      }
+      li {
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid #e8d2b8;
+        font-size: 0.94rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>KindMate — In-Browser Validation Smoke Tests</h1>
+      <p>Verifies mobile normalization, IST booking dates, India coordinate bounds, Maps URL allow-list, sheet formula sanitizer, and photo magic bytes with zero external scripts.</p>
+      <div id="smoke-summary" class="summary" role="status" aria-live="polite">Running tests...</div>
+      <ul id="smoke-results"></ul>
+    </main>
+    <script type="module" src="./smoke.js"></script>
+  </body>
+</html>

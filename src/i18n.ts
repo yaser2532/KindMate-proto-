@@ -1,3 +1,18 @@
+/**
+ * Bilingual translations and date localization (`src/i18n.ts`).
+ *
+ * Purpose:
+ *   Provides English (`en`) and everyday spoken Tamil (`ta`) strings for
+ *   the entire application, persisted language selection with in-memory fallback,
+ *   template interpolation, and dev-only missing-key warnings.
+ *
+ * Public exports:
+ *   - Lang, TranslationDict, EN_STRINGS, TA_STRINGS
+ *   - getSavedLang, saveLang, t, formatDisplayDate
+ */
+
+import { safeLocalGet, safeLocalSet } from './storage';
+
 export type Lang = 'en' | 'ta';
 
 export const EN_STRINGS = {
@@ -15,6 +30,11 @@ export const EN_STRINGS = {
   offlineBanner: 'You are offline. You can browse, but you need internet to book.',
   updateBannerText: 'A new version of KindMate is ready.',
   updateBannerAction: 'Update available',
+  quotaBannerText: 'Google Maps quota exceeded or API key needs attention.',
+  quotaBannerLink: 'View quota troubleshooting',
+  fatalHeading: 'Something went wrong',
+  fatalBody: 'Please reload the page or contact our team directly on phone or WhatsApp.',
+  fatalReloadBtn: 'Reload page',
 
   installBannerTitle: 'Install KindMate',
   installBannerDesc: 'Quick access from your home screen for future home service requests.',
@@ -45,14 +65,16 @@ export const EN_STRINGS = {
   explainerPlayBtn: 'Watch quick guide',
 
   mapHeading: 'Service Area — Vaniyambadi',
-  mapSubheading: 'Tap a neighbourhood pin on the map to pre-fill your area and book.',
+  mapSubheading: 'Currently serving households across Vaniyambadi (~{km} km service radius).',
   mapLoading: 'Loading Vaniyambadi map…',
-  mapSelectedArea: 'Selected locality',
+  mapSelectedArea: 'Service coverage',
+  mapAreaRadiusNote: 'Approx. {km} km service radius around Vaniyambadi town',
   mapBookPlumbing: 'Book Plumbing here',
   mapBookElectrical: 'Book Electrical here',
+  mapOpenExternal: 'Open in Google Maps',
   mapFallbackTitle: 'Serving Vaniyambadi, Tamil Nadu',
   mapFallbackDesc: 'Live map preview is unavailable right now, but you can still book any area in Vaniyambadi.',
-  mapRetryBtn: 'Load map',
+  mapRetryBtn: 'Show live map',
   waFloatAria: 'Chat with KindMate on WhatsApp',
 
   howItWorksHeading: 'How It Works',
@@ -146,7 +168,20 @@ export const EN_STRINGS = {
 
   mapsLinkLabel: 'Google Maps Location Link',
   mapsLinkPlaceholder: 'https://maps.app.goo.gl/...',
-  mapsLinkHint: 'Optional: open Google Maps, tap Share, and paste the link.',
+  mapsLinkHint: 'Optional: tap on the map below to set a pin, or paste a Google Maps Share link.',
+
+  pickerHeading: 'Pin your location on the map (optional)',
+  pickerHint: 'Tap anywhere on the map or drag the pin to mark your house. Location sharing is completely optional.',
+  pickerUseLocationBtn: 'Use my current location',
+  pickerLocating: 'Getting your location…',
+  pickerClearPinBtn: 'Clear pin',
+  pickerPickedNote: 'Pin selected: {lat}, {lng}',
+  pickerOutsideNote: 'This pin appears outside our ~{km} km Vaniyambadi area. You can still submit — our team will check availability.',
+  pickerGeoDenied: 'Location access was denied. Tap the map to place a pin or type your address below.',
+  pickerGeoTimeout: 'Could not get GPS location in time. Please tap the map to place a pin instead.',
+  pickerGeoUnsupported: 'Location sharing is unavailable on this browser. Please tap the map or type your address.',
+  pickerSearchPlaceholder: 'Search area or street in Vaniyambadi',
+  pickerUnavailable: 'Live map could not load. Please enter your address or paste a Google Maps link manually.',
 
   dateLabel: 'Preferred Service Date',
   dateHint: 'Choose today or up to {days} days ahead.',
@@ -180,6 +215,7 @@ export const EN_STRINGS = {
   errCity: 'Please enter your city or town (2–60 characters).',
   errLandmark: 'Landmark must be 80 characters or fewer.',
   errMapsLink: 'Please paste a valid https Google Maps link (google.com/maps, maps.app.goo.gl, or goo.gl/maps).',
+  errLocation: 'Selected map coordinates look invalid. Please clear or pick a pin within India.',
   errDate: 'Please select a valid date between today and {days} days from now.',
   errSlot: 'Please choose a preferred time slot.',
   errNotes: 'Notes must be 500 characters or fewer.',
@@ -230,8 +266,8 @@ export const EN_STRINGS = {
       body: 'Only authorised KindMate team members can access booking records and photos. We never publish customer phone numbers, addresses, or photos publicly.',
     },
     {
-      heading: '4. Photo Handling & Location Privacy',
-      body: 'Any photos you attach are compressed and re-encoded on your device before upload, which strips hidden camera metadata such as EXIF and GPS coordinates. Photos are stored in private Google Drive folders accessible only to authorised team members.',
+      heading: '4. Photo Handling & Map Privacy',
+      body: 'Any photos you attach are compressed and re-encoded on your device before upload, which strips hidden camera metadata such as EXIF and GPS coordinates. Photos are stored in private Google Drive folders accessible only to authorised team members. If you open the interactive map or drop a location pin, map requests and optional pin coordinates are processed via Google Maps under Google’s privacy policy; GPS access only happens if you explicitly tap "Use my current location".',
     },
     {
       heading: '5. Storage & Retention',
@@ -296,6 +332,12 @@ export const TA_STRINGS: { [K in keyof typeof EN_STRINGS]: typeof EN_STRINGS[K] 
   offlineBanner: 'இப்போது இணையம் இல்லை. பக்கங்களைப் பார்க்கலாம், ஆனால் booking செய்ய இணையம் தேவை.',
   updateBannerText: 'KindMate செயலியின் புதிய பதிப்பு தயாராக உள்ளது.',
   updateBannerAction: 'புதுப்பிக்கவும்',
+  // [REVIEW TA] Maps quota & fatal error
+  quotaBannerText: 'Google Maps அளவு முடிந்துவிட்டது அல்லது API key சரிபார்க்க வேண்டும்.',
+  quotaBannerLink: 'விவரங்களைப் பார்க்க',
+  fatalHeading: 'தொழில்நுட்பச் சிக்கல் ஏற்பட்டது',
+  fatalBody: 'பக்கத்தை மீண்டும் ஏற்றவும் அல்லது தொலைபேசி / WhatsApp வழியாகத் தொடர்பு கொள்ளவும்.',
+  fatalReloadBtn: 'பக்கத்தை மீண்டும் ஏற்றுக',
 
   installBannerTitle: 'KindMate-ஐ நிறுவுக',
   installBannerDesc: 'எளிதாக service booking செய்ய உங்கள் போன் முகப்புத் திரையில் சேர்க்கவும்.',
@@ -328,14 +370,16 @@ export const TA_STRINGS: { [K in keyof typeof EN_STRINGS]: typeof EN_STRINGS[K] 
   explainerPlayBtn: 'சிறிய வழிகாட்டி பார்க்கவும்',
 
   mapHeading: 'சேவைப் பகுதி — வாணியம்பாடி',
-  mapSubheading: 'உங்கள் பகுதியின் பின்னைத் தட்டி நேரடியாகப் பதிவு செய்யுங்கள்.',
+  mapSubheading: 'வாணியம்பாடி நகரம் மற்றும் சுற்றியுள்ள ~{km} கி.மீ பகுதிகளில் சேவை அளிக்கிறோம்.',
   mapLoading: 'வாணியம்பாடி வரைபடம் ஏற்றப்படுகிறது…',
-  mapSelectedArea: 'தேர்ந்தெடுத்த பகுதி',
+  mapSelectedArea: 'சேவைப் பகுதி',
+  mapAreaRadiusNote: 'வாணியம்பாடி நகரத்தைச் சுற்றி சுமார் {km} கி.மீ பகுதி',
   mapBookPlumbing: 'இங்கே பிளம்பிங் பதிவு செய்க',
   mapBookElectrical: 'இங்கே எலக்ட்ரிக்கல் பதிவு செய்க',
+  mapOpenExternal: 'Google Maps-ல் திறக்கவும்',
   mapFallbackTitle: 'வாணியம்பாடி, தமிழ்நாடு முழுவதும் சேவை',
   mapFallbackDesc: 'இப்போது நேரடி வரைபடம் காட்ட முடியவில்லை, ஆனால் வாணியம்பாடி முழுவதும் சேவை பதிவு செய்யலாம்.',
-  mapRetryBtn: 'வரைபடம் திறக்கவும்',
+  mapRetryBtn: 'நேரடி வரைபடம் காட்டு',
   waFloatAria: 'KindMate-உடன் WhatsApp-ல் பேசவும்',
 
   howItWorksHeading: 'எப்படி வேலை செய்கிறது',
@@ -431,7 +475,21 @@ export const TA_STRINGS: { [K in keyof typeof EN_STRINGS]: typeof EN_STRINGS[K] 
 
   mapsLinkLabel: 'Google Maps இருப்பிட இணைப்பு',
   mapsLinkPlaceholder: 'https://maps.app.goo.gl/...',
-  mapsLinkHint: 'விருப்பம்: Google Maps திறந்து Share தட்டி இணைப்பை இங்கே ஒட்டவும்.',
+  mapsLinkHint: 'விருப்பம்: கீழே உள்ள வரைபடத்தில் பின் வைக்கலாம் அல்லது Google Maps Share இணைப்பை ஒட்டலாம்.',
+
+  // [REVIEW TA] Location picker copy
+  pickerHeading: 'வரைபடத்தில் வீட்டு இடத்தைக் குறிக்கவும் (விருப்பம்)',
+  pickerHint: 'வரைபடத்தில் உங்கள் வீட்டைத் தட்டவும் அல்லது பின்னை நகர்த்தவும். இருப்பிடம் பகிர்வது கட்டாயமில்லை.',
+  pickerUseLocationBtn: 'தற்போதைய இடத்தைப் பயன்படுத்து',
+  pickerLocating: 'உங்கள் இடம் கண்டறியப்படுகிறது…',
+  pickerClearPinBtn: 'பின்னை நீக்கு',
+  pickerPickedNote: 'தேர்ந்தெடுத்த இடம்: {lat}, {lng}',
+  pickerOutsideNote: 'இந்த இடம் வாணியம்பாடி ~{km} கி.மீ பகுதிக்கு வெளியே உள்ளது போலத் தெரிகிறது. இருப்பினும் பதிவு செய்யலாம் — எங்கள் குழு சரிபார்த்து அழைக்கும்.',
+  pickerGeoDenied: 'இருப்பிட அனுமதி மறுக்கப்பட்டது. வரைபடத்தில் தட்டி பின் வைக்கலாம் அல்லது கீழே முகவரியை எழுதலாம்.',
+  pickerGeoTimeout: 'GPS சிக்னல் கிடைக்கவில்லை. வரைபடத்தில் தட்டி பின் வைக்கவும்.',
+  pickerGeoUnsupported: 'இந்த பிரவுசரில் இருப்பிட வசதி இல்லை. வரைபடத்தில் தட்டவும் அல்லது முகவரியை எழுதவும்.',
+  pickerSearchPlaceholder: 'வாணியம்பாடியில் தெரு அல்லது பகுதியைத் தேடுங்கள்',
+  pickerUnavailable: 'நேரடி வரைபடம் ஏற்ற முடியவில்லை. முகவரியை எழுதவும் அல்லது Google Maps இணைப்பை ஒட்டவும்.',
 
   dateLabel: 'விரும்பும் தேதி',
   dateHint: 'இன்று முதல் {days} நாட்களுக்குள் ஒரு தேதியைத் தேர்ந்தெடுக்கவும்.',
@@ -465,6 +523,7 @@ export const TA_STRINGS: { [K in keyof typeof EN_STRINGS]: typeof EN_STRINGS[K] 
   errCity: 'நகரம் / ஊர் பெயரை உள்ளிடவும் (2–60 எழுத்துகள்).',
   errLandmark: 'அடையாளம் 80 எழுத்துகளுக்குள் இருக்க வேண்டும்.',
   errMapsLink: 'சரியான https Google Maps இணைப்பை (google.com/maps, maps.app.goo.gl, goo.gl/maps) ஒட்டவும்.',
+  errLocation: 'தேர்ந்தெடுத்த வரைபட இடம் தவறானது. பின்னை நீக்கவும் அல்லது இந்தியாவிற்குள் தேர்ந்தெடுக்கவும்.',
   errDate: 'இன்று முதல் {days} நாட்களுக்குள் உள்ள சரியான தேதியைத் தேர்ந்தெடுக்கவும்.',
   errSlot: 'விரும்பும் நேரப் பகுதியைத் தேர்ந்தெடுக்கவும்.',
   errNotes: 'கூடுதல் குறிப்புகள் 500 எழுத்துகளுக்குள் இருக்க வேண்டும்.',
@@ -516,8 +575,8 @@ export const TA_STRINGS: { [K in keyof typeof EN_STRINGS]: typeof EN_STRINGS[K] 
       body: 'அங்கீகரிக்கப்பட்ட KindMate குழுவினர் மட்டுமே உங்கள் விவரங்களையும் புகைப்படங்களையும் பார்க்க முடியும். வாடிக்கையாளர் தகவல்கள் பொதுவில் வெளியிடப்படாது.',
     },
     {
-      heading: '4. புகைப்பட பாதுகாப்பு',
-      body: 'நீங்கள் பதிவேற்றும் புகைப்படங்கள் உங்கள் போனிலேயே சிறிய அளவாக மாற்றப்பட்டு, அவற்றில் உள்ள இடம் (GPS/EXIF) தகவல் நீக்கப்பட்ட பின்னரே அனுப்பப்படும்.',
+      heading: '4. புகைப்பட மற்றும் வரைபடப் பாதுகாப்பு',
+      body: 'நீங்கள் பதிவேற்றும் புகைப்படங்கள் உங்கள் போனிலேயே சிறிய அளவாக மாற்றப்பட்டு, அவற்றில் உள்ள இடம் (GPS/EXIF) தகவல் நீக்கப்பட்ட பின்னரே அனுப்பப்படும். வரைபடத்தில் பின் வைக்கும்போது Google Maps சேவை பயன்படுத்தப்படுகிறது; "தற்போதைய இடத்தைப் பயன்படுத்து" என்பதை நீங்களே தட்டினால் மட்டுமே GPS இடம் எடுக்கப்படும்.',
     },
     {
       heading: '5. சேமிப்பு மற்றும் நீக்கம்',
@@ -571,23 +630,28 @@ const DICTS: Record<Lang, TranslationDict> = {
 };
 
 export function getSavedLang(): Lang {
-  try {
-    const saved = localStorage.getItem('km_lang');
-    if (saved === 'en' || saved === 'ta') return saved;
-  } catch {}
+  const saved = safeLocalGet('km_lang');
+  if (saved === 'en' || saved === 'ta') return saved;
   const nav = (navigator.language || '').toLowerCase();
   return nav.startsWith('ta') ? 'ta' : 'en';
 }
 
 export function saveLang(lang: Lang): void {
-  try {
-    localStorage.setItem('km_lang', lang);
-  } catch {}
+  safeLocalSet('km_lang', lang);
   document.documentElement.setAttribute('lang', lang);
 }
 
-export function t<K extends keyof TranslationDict>(lang: Lang, key: K, vars?: Record<string, string | number>): TranslationDict[K] {
-  const val = DICTS[lang][key] ?? EN_STRINGS[key];
+export function t<K extends keyof TranslationDict>(
+  lang: Lang,
+  key: K,
+  vars?: Record<string, string | number>
+): TranslationDict[K] {
+  const dict = DICTS[lang];
+  const hasKey = Object.prototype.hasOwnProperty.call(dict, key);
+  if (!hasKey && import.meta.env?.DEV) {
+    console.warn(`[i18n] Missing translation key "${String(key)}" for language "${lang}"`);
+  }
+  const val = hasKey ? dict[key] : EN_STRINGS[key];
   if (typeof val === 'string' && vars) {
     let out: string = val;
     for (const [k, v] of Object.entries(vars)) {
