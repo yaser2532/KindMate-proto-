@@ -127,6 +127,8 @@ export const EN_STRINGS = {
   bookSubtitle: 'Every booking is a request. Our team calls you to arrange a technician and confirm.',
   selectedServiceLabel: 'Selected service',
   changeServiceLink: 'Change',
+  clearFormBtn: 'Clear form',
+  clearFormDoneToast: 'Form cleared.',
   requiredTag: 'Required',
   optionalTag: 'Optional',
 
@@ -474,6 +476,8 @@ export const TA_STRINGS: { [K in keyof typeof EN_STRINGS]: typeof EN_STRINGS[K] 
   bookSubtitle: 'ஒவ்வொரு பதிவும் ஒரு கோரிக்கை மட்டுமே. எங்கள் குழு அழைத்து technician மற்றும் நேரத்தை உறுதி செய்யும்.',
   selectedServiceLabel: 'தேர்ந்தெடுத்த சேவை',
   changeServiceLink: 'மாற்றுக',
+  clearFormBtn: 'படிவத்தை அழி',
+  clearFormDoneToast: 'படிவ விவரங்கள் அழிக்கப்பட்டன.',
   requiredTag: 'கட்டாயம்',
   optionalTag: 'விருப்பம்',
 

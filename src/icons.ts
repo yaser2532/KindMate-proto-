@@ -11,7 +11,7 @@
  *   - iconAlertTriangle, iconArrowRight, iconCamera, iconCopy, iconClose
  *   - iconMenu, iconHome, iconInfo, iconDownload, iconHeadset, iconMail, iconDocumentSeal
  *   - iconMapPin, iconLocate, iconExternalLink, iconRefresh, iconValidCheck
- *   - hero3dSceneSvg, serviceIllustrationSvg, serviceSimpleIconSvg, claySpriteSvg, clayIconUse
+ *   - hero3dSceneSvg, serviceIllustrationSvg, serviceSimpleIconSvg, vaniyambadiStaticMapSvg, claySpriteSvg, clayIconUse
  */
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -724,4 +724,357 @@ export function clayIconUse(id: ClaySymbolId): SVGSVGElement {
   svg.appendChild(use);
   return svg;
 }
+
+/**
+ * Hardcoded, non-interactive cartographic SVG overview of Vaniyambadi
+ * (12.6819° N, 78.6203° E) with ~15 km service coverage ring, Palar River,
+ * NH-48 highway, and local neighbourhoods. Works offline and on GitHub Pages
+ * with zero API key or external map tile dependencies.
+ */
+export function vaniyambadiStaticMapSvg(lang: 'en' | 'ta' = 'en'): SVGSVGElement {
+  const isTa = lang === 'ta';
+  const svg = createSvg(800, 440, '0 0 800 440', false);
+  svg.setAttribute('class', 'km-static-map-svg');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute(
+    'aria-label',
+    isTa
+      ? 'வாணியம்பாடி மற்றும் சுற்றியுள்ள 15 கி.மீ சேவைப் பகுதி வரைபடம்'
+      : 'Map showing KindMate service coverage across Vaniyambadi and surrounding ~15 km radius'
+  );
+
+  const defs = addEl(svg, 'defs', {});
+  addRadialGradient(defs, 'km-map-radius-grad', '50%', '50%', '50%', [
+    ['0%', 'var(--caramel)', '0.22'],
+    ['70%', 'var(--champagne)', '0.12'],
+    ['100%', 'var(--caramel)', '0.03'],
+  ]);
+  addLinearGradient(defs, 'km-map-pin-grad', '0%', '0%', '0%', '100%', [
+    ['0%', 'var(--svc-icon-top)'],
+    ['100%', 'var(--svc-icon-bottom)'],
+  ]);
+
+  // Land base
+  addEl(svg, 'rect', { width: '800', height: '440', fill: 'var(--map-land)' });
+
+  // Subtle green/parchment patches & town blocks
+  addEl(svg, 'path', {
+    d: 'M40,40 Q180,25 250,120 T340,260 L120,340 L20,220 Z',
+    fill: 'var(--map-land-alt)',
+    opacity: '0.65',
+  });
+  addEl(svg, 'path', {
+    d: 'M470,50 Q620,40 740,140 L780,360 Q600,400 450,330 Z',
+    fill: 'var(--map-land-alt)',
+    opacity: '0.55',
+  });
+  addEl(svg, 'ellipse', { cx: '285', cy: '185', rx: '46', ry: '28', fill: 'var(--map-park)' });
+  addEl(svg, 'ellipse', { cx: '535', cy: '255', rx: '54', ry: '32', fill: 'var(--map-park)' });
+
+  // Subtle cartographic grid lines
+  for (let x = 100; x < 800; x += 100) {
+    addEl(svg, 'line', {
+      x1: String(x),
+      y1: '0',
+      x2: String(x),
+      y2: '440',
+      stroke: 'var(--map-grid)',
+      'stroke-width': '1',
+    });
+  }
+  for (let y = 88; y < 440; y += 88) {
+    addEl(svg, 'line', {
+      x1: '0',
+      y1: String(y),
+      x2: '800',
+      y2: String(y),
+      stroke: 'var(--map-grid)',
+      'stroke-width': '1',
+    });
+  }
+
+  // Palar River (SW to NE along Vaniyambadi)
+  addEl(svg, 'path', {
+    d: 'M -20,378 C 120,332 230,295 340,268 C 455,240 570,214 695,144 C 748,114 785,88 820,62',
+    stroke: 'var(--map-river-bank)',
+    'stroke-width': '26',
+    'stroke-linecap': 'round',
+    fill: 'none',
+    opacity: '0.6',
+  });
+  addEl(svg, 'path', {
+    d: 'M -20,378 C 120,332 230,295 340,268 C 455,240 570,214 695,144 C 748,114 785,88 820,62',
+    stroke: 'var(--map-river)',
+    'stroke-width': '16',
+    'stroke-linecap': 'round',
+    fill: 'none',
+  });
+
+  // Minor town street network
+  const minorRoads = [
+    'M 210,120 L 395,215 L 545,165',
+    'M 320,85 L 395,215 L 430,365',
+    'M 250,245 L 395,215 L 620,285',
+    'M 340,155 L 470,145 L 515,245',
+    'M 310,210 L 355,310',
+    'M 445,180 L 490,320',
+  ];
+  for (const d of minorRoads) {
+    addEl(svg, 'path', {
+      d,
+      stroke: 'var(--map-road-minor)',
+      'stroke-width': '4',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      fill: 'none',
+    });
+  }
+
+  // Railway track (Chennai - Bengaluru broad gauge line)
+  addEl(svg, 'path', {
+    d: 'M -10,335 Q 210,272 402,216 T 815,96',
+    stroke: 'var(--map-rail)',
+    'stroke-width': '2.4',
+    'stroke-dasharray': '7 5',
+    fill: 'none',
+    opacity: '0.78',
+  });
+
+  // Major Arterial Roads (Alangayam Rd, Tirupattur Rd, C.N.A. Road)
+  const majorRoads = [
+    'M 398,214 C 445,260 510,335 595,445', // Alangayam Rd (SE)
+    'M 398,214 C 360,295 315,372 280,445', // Tirupattur Rd (S/SW)
+    'M 398,214 C 385,150 375,92 365,-5',   // North town road
+  ];
+  for (const d of majorRoads) {
+    addEl(svg, 'path', {
+      d,
+      stroke: 'var(--map-road-casing)',
+      'stroke-width': '8',
+      'stroke-linecap': 'round',
+      fill: 'none',
+    });
+    addEl(svg, 'path', {
+      d,
+      stroke: 'var(--map-road-major)',
+      'stroke-width': '4.5',
+      'stroke-linecap': 'round',
+      fill: 'none',
+    });
+  }
+
+  // NH-48 (Chennai – Bengaluru Highway)
+  const nh48Path = 'M -20,295 C 145,230 270,152 415,108 C 565,64 690,46 820,26';
+  addEl(svg, 'path', {
+    d: nh48Path,
+    stroke: 'var(--map-hwy-casing)',
+    'stroke-width': '12',
+    'stroke-linecap': 'round',
+    fill: 'none',
+  });
+  addEl(svg, 'path', {
+    d: nh48Path,
+    stroke: 'var(--map-hwy-fill)',
+    'stroke-width': '7',
+    'stroke-linecap': 'round',
+    fill: 'none',
+  });
+
+  // ~15 km Service Coverage Radius Circle
+  addEl(svg, 'circle', {
+    cx: '400',
+    cy: '216',
+    r: '176',
+    fill: 'url(#km-map-radius-grad)',
+    stroke: 'var(--map-ring)',
+    'stroke-width': '2.2',
+    'stroke-dasharray': '8 6',
+  });
+
+  // Labels helper
+  const addLabel = (
+    x: number,
+    y: number,
+    text: string,
+    opts?: { size?: string; weight?: string; muted?: boolean; anchor?: string }
+  ) => {
+    const label = addEl(svg, 'text', {
+      x: String(x),
+      y: String(y),
+      'text-anchor': opts?.anchor || 'middle',
+      fill: opts?.muted ? 'var(--map-text-muted)' : 'var(--map-text)',
+      'font-family': "'Plus Jakarta Sans', system-ui, sans-serif",
+      'font-size': opts?.size || '13',
+      'font-weight': opts?.weight || '600',
+      'paint-order': 'stroke',
+      stroke: 'var(--map-land)',
+      'stroke-width': '4',
+      'stroke-linejoin': 'round',
+    });
+    label.textContent = text;
+  };
+
+  // Locality dots + labels
+  const localities: Array<[number, number, string, number, number]> = [
+    [296, 174, isTa ? 'ஆம்பூர்பேட்டை' : 'Amburpet', 296, 160],
+    [486, 170, isTa ? 'நியூ டவுன்' : 'New Town', 486, 156],
+    [328, 250, isTa ? 'காதர்பேட்டை' : 'Khaderpet', 328, 270],
+    [515, 258, isTa ? 'பெருமாள்பேட்டை' : 'Perumalpet', 515, 277],
+    [206, 212, isTa ? 'வளையாம்பட்டு' : 'Valayampattu', 206, 198],
+    [118, 294, isTa ? 'உதயேந்திரம்' : 'Udayendiram', 118, 314],
+    [438, 126, isTa ? 'ரயில் நிலையம்' : 'Railway Station', 438, 144],
+  ];
+
+  for (const [dx, dy, name, lx, ly] of localities) {
+    addEl(svg, 'circle', {
+      cx: String(dx),
+      cy: String(dy),
+      r: '4',
+      fill: 'var(--map-text)',
+      stroke: 'var(--map-land)',
+      'stroke-width': '1.8',
+    });
+    addLabel(lx, ly, name, { size: '12.5', weight: '600' });
+  }
+
+  // Road & River Annotations
+  addLabel(640, 198, isTa ? 'பாலாறு' : 'Palar River', { size: '12', weight: '600', muted: true });
+  addLabel(528, 344, isTa ? 'ஆலங்காயம் சாலை' : 'Alangayam Rd', { size: '11.5', weight: '500', muted: true });
+  addLabel(298, 366, isTa ? 'திருப்பத்தூர் சாலை' : 'Tirupattur Rd', { size: '11.5', weight: '500', muted: true });
+  addLabel(698, 62, isTa ? 'ஆம்பூர் வழி →' : 'To Ambur →', { size: '11.5', weight: '600', muted: true });
+  addLabel(82, 232, isTa ? '← கிருஷ்ணகிரி' : '← Krishnagiri', { size: '11.5', weight: '600', muted: true });
+
+  // NH 48 Highway Shield
+  addEl(svg, 'rect', {
+    x: '248',
+    y: '148',
+    width: '50',
+    height: '22',
+    rx: '6',
+    fill: 'var(--map-badge-bg)',
+    stroke: 'var(--map-ring)',
+    'stroke-width': '1.2',
+  });
+  const nhTxt = addEl(svg, 'text', {
+    x: '273',
+    y: '163',
+    'text-anchor': 'middle',
+    fill: 'var(--map-badge-text)',
+    'font-family': "'Plus Jakarta Sans', system-ui, sans-serif",
+    'font-size': '11',
+    'font-weight': '700',
+  });
+  nhTxt.textContent = 'NH 48';
+
+  // ~15 km Service Radius label near top of ring
+  addLabel(400, 56, isTa ? '~15 கி.மீ சேவைப் பகுதி' : '~15 km Service Radius', {
+    size: '12',
+    weight: '700',
+    muted: true,
+  });
+
+  // Central Vaniyambadi Hero Pin
+  addEl(svg, 'circle', {
+    cx: '400',
+    cy: '216',
+    r: '24',
+    fill: 'var(--caramel)',
+    opacity: '0.24',
+  });
+  addEl(svg, 'circle', {
+    cx: '400',
+    cy: '216',
+    r: '13',
+    fill: 'var(--champagne)',
+    opacity: '0.45',
+  });
+  // Teardrop marker
+  addEl(svg, 'path', {
+    d: 'M400 174 C387.5 174 378 183.5 378 195.5 C378 211.5 400 229 400 229 C400 229 422 211.5 422 195.5 C422 183.5 412.5 174 400 174 Z',
+    fill: 'url(#km-map-pin-grad)',
+    stroke: 'var(--map-land)',
+    'stroke-width': '2.5',
+  });
+  addEl(svg, 'circle', {
+    cx: '400',
+    cy: '195',
+    r: '6.5',
+    fill: 'var(--map-land)',
+  });
+
+  // Center Town Tag
+  addEl(svg, 'rect', {
+    x: '322',
+    y: '234',
+    width: '156',
+    height: '26',
+    rx: '8',
+    fill: 'var(--map-badge-bg)',
+    stroke: 'var(--map-ring)',
+    'stroke-width': '1.2',
+  });
+  const centerLabel = addEl(svg, 'text', {
+    x: '400',
+    y: '251',
+    'text-anchor': 'middle',
+    fill: 'var(--map-badge-text)',
+    'font-family': "'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif",
+    'font-size': '12.5',
+    'font-weight': '700',
+  });
+  centerLabel.textContent = isTa ? 'KindMate · வாணியம்பாடி' : 'KindMate · Vaniyambadi';
+
+  // Compass Rose (Top Right)
+  addEl(svg, 'circle', {
+    cx: '754',
+    cy: '44',
+    r: '20',
+    fill: 'var(--map-land)',
+    stroke: 'var(--map-ring)',
+    'stroke-width': '1.2',
+    opacity: '0.92',
+  });
+  addEl(svg, 'polygon', {
+    points: '754,28 759,45 754,42 749,45',
+    fill: 'var(--map-text)',
+  });
+  const compassTxt = addEl(svg, 'text', {
+    x: '754',
+    y: '58',
+    'text-anchor': 'middle',
+    fill: 'var(--map-text)',
+    'font-family': "'Plus Jakarta Sans', system-ui, sans-serif",
+    'font-size': '10',
+    'font-weight': '800',
+  });
+  compassTxt.textContent = 'N';
+
+  // Bottom-left Coordinate & Town Badge
+  addEl(svg, 'rect', {
+    x: '16',
+    y: '396',
+    width: '264',
+    height: '28',
+    rx: '8',
+    fill: 'var(--map-land)',
+    stroke: 'var(--map-ring)',
+    'stroke-width': '1',
+    opacity: '0.94',
+  });
+  const coordTxt = addEl(svg, 'text', {
+    x: '28',
+    y: '414',
+    'text-anchor': 'start',
+    fill: 'var(--map-text)',
+    'font-family': "'Plus Jakarta Sans', system-ui, sans-serif",
+    'font-size': '11.5',
+    'font-weight': '600',
+  });
+  coordTxt.textContent = isTa
+    ? '12.6819° N, 78.6203° E · வாணியம்பாடி, TN'
+    : '12.6819° N, 78.6203° E · Vaniyambadi, TN';
+
+  return svg;
+}
+
 

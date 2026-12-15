@@ -44,8 +44,9 @@ import {
   iconValidCheck,
   iconWhatsApp,
   serviceSimpleIconSvg,
+  vaniyambadiStaticMapSvg,
 } from './icons';
-import { initPicker, initServiceAreaMap, PickerResult, showFallback } from './map';
+import { getConfiguredMapsKey, initPicker, PickerResult, showFallback } from './map';
 import { CompressedPhoto, compressPhotoFile } from './photo';
 import { getServiceById, ServiceDefinition, SERVICES } from './services';
 import {
@@ -61,18 +62,20 @@ import {
   ErrorKeyMap,
   getIstDateString,
   isCityOutsideServiceArea,
+  isPinOutsideServiceArea,
   isValidLatLngPair,
   normalizeIndianMobile,
   ORDERED_FIELDS,
+  roundCoord6,
   validateAll,
   validateField,
 } from './validation';
 
 const DRAFT_KEY = 'km_booking_draft';
 const LAST_BOOKING_KEY = 'km_last_booking';
-const INSTALL_DISMISS_KEY = 'km_install_dismissed_at';
 const THEME_KEY = 'km_theme';
-const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
+const DRAFT_TTL_MS = 30 * 60 * 1000; // Auto-expire saved PII drafts after 30 minutes
+const LAST_BOOKING_TTL_MS = 24 * 60 * 60 * 1000; // Reference ID only (zero PII)
 
 type BookingFormState = 'idle' | 'editing' | 'submitting' | 'success' | 'error';
 
@@ -92,9 +95,7 @@ interface AppState {
   lang: Lang;
   theme: 'light' | 'dark';
   isOnline: boolean;
-  hasVisitedService: boolean;
   deferredInstallPrompt: BeforeInstallPromptEvent | null;
-  installDismissed: boolean;
   showIosSheet: boolean;
   showInstallGuide: boolean;
   mobileMenuOpen: boolean;
@@ -153,15 +154,8 @@ function applyTheme(theme: 'light' | 'dark'): void {
   safeLocalSet(THEME_KEY, theme);
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', theme === 'dark' ? '#220E06' : '#FBEAD0');
+    meta.setAttribute('content', theme === 'dark' ? '#1A0A04' : '#FDEBD2');
   }
-}
-
-function wasInstallRecentlyDismissed(): boolean {
-  const raw = safeLocalGet(INSTALL_DISMISS_KEY);
-  if (!raw) return false;
-  const ts = Number(raw);
-  return Number.isFinite(ts) && Date.now() - ts < FOURTEEN_DAYS_MS;
 }
 
 function isIosSafari(): boolean {
@@ -198,13 +192,27 @@ function createLogoImg(sizePx: number): HTMLImageElement {
   return img;
 }
 
+function getSafeSameOriginUrl(): string {
+  try {
+    const parsed = new URL(window.location.href);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return `${parsed.origin}${parsed.pathname}${parsed.hash}`;
+    }
+  } catch {
+    // Fallback below
+  }
+  return './';
+}
+
 function buildWhatsAppHref(message?: string): string {
-  const base = `https://wa.me/${CONFIG.WHATSAPP_NUMBER}`;
+  const digits = CONFIG.WHATSAPP_NUMBER.replace(/[^0-9]/g, '');
+  const base = `https://wa.me/${digits}`;
   return message ? `${base}?text=${encodeURIComponent(message)}` : base;
 }
 
 function buildCallHref(): string {
-  return `tel:${CONFIG.CALL_NUMBER.replace(/\s+/g, '')}`;
+  const cleaned = CONFIG.CALL_NUMBER.replace(/[^0-9+]/g, '');
+  return `tel:${cleaned}`;
 }
 
 function loadDraft(): BookingDraft {
@@ -228,38 +236,68 @@ function loadDraft(): BookingDraft {
   };
   try {
     const raw = safeSessionGet(DRAFT_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<BookingDraft>;
-    const coords = isValidLatLngPair(parsed.lat, parsed.lng);
+    if (!raw || raw.length > 16384) return fallback;
+    const envelope = JSON.parse(raw) as unknown;
+    if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) {
+      clearDraft();
+      return fallback;
+    }
+    const envObj = envelope as Record<string, unknown>;
+    const expiresAt = typeof envObj.expiresAt === 'number' ? envObj.expiresAt : 0;
+    const dataObj =
+      Object.prototype.hasOwnProperty.call(envObj, 'data') &&
+      envObj.data &&
+      typeof envObj.data === 'object' &&
+      !Array.isArray(envObj.data)
+        ? (envObj.data as Partial<BookingDraft>)
+        : null;
+
+    if (!dataObj || !Number.isFinite(expiresAt) || Date.now() > expiresAt) {
+      clearDraft();
+      return fallback;
+    }
+
+    const coords = isValidLatLngPair(dataObj.lat, dataObj.lng);
     return {
-      fullName: typeof parsed.fullName === 'string' ? parsed.fullName : '',
-      mobile: typeof parsed.mobile === 'string' ? parsed.mobile : '',
-      altMobile: typeof parsed.altMobile === 'string' ? parsed.altMobile : '',
-      urgent: parsed.urgent === 'yes' ? 'yes' : 'no',
-      problem: typeof parsed.problem === 'string' ? parsed.problem : '',
-      house: typeof parsed.house === 'string' ? parsed.house : '',
-      street: typeof parsed.street === 'string' ? parsed.street : '',
-      area: typeof parsed.area === 'string' ? parsed.area : '',
-      city: typeof parsed.city === 'string' && parsed.city.trim() ? parsed.city : CONFIG.SERVICE_AREA,
-      landmark: typeof parsed.landmark === 'string' ? parsed.landmark : '',
-      mapsLink: typeof parsed.mapsLink === 'string' ? parsed.mapsLink : '',
+      fullName: typeof dataObj.fullName === 'string' ? dataObj.fullName.slice(0, 60) : '',
+      mobile: typeof dataObj.mobile === 'string' ? dataObj.mobile.slice(0, 16) : '',
+      altMobile: typeof dataObj.altMobile === 'string' ? dataObj.altMobile.slice(0, 16) : '',
+      urgent: dataObj.urgent === 'yes' ? 'yes' : 'no',
+      problem: typeof dataObj.problem === 'string' ? dataObj.problem.slice(0, 1000) : '',
+      house: typeof dataObj.house === 'string' ? dataObj.house.slice(0, 40) : '',
+      street: typeof dataObj.street === 'string' ? dataObj.street.slice(0, 80) : '',
+      area: typeof dataObj.area === 'string' ? dataObj.area.slice(0, 80) : '',
+      city:
+        typeof dataObj.city === 'string' && dataObj.city.trim()
+          ? dataObj.city.slice(0, 60)
+          : CONFIG.SERVICE_AREA,
+      landmark: typeof dataObj.landmark === 'string' ? dataObj.landmark.slice(0, 80) : '',
+      mapsLink: typeof dataObj.mapsLink === 'string' ? dataObj.mapsLink.slice(0, 300) : '',
       lat: coords.ok && coords.lat !== undefined ? coords.lat : null,
       lng: coords.ok && coords.lng !== undefined ? coords.lng : null,
-      date: typeof parsed.date === 'string' ? parsed.date : '',
+      date: typeof dataObj.date === 'string' ? dataObj.date.slice(0, 20) : '',
       slot:
-        parsed.slot === 'morning' || parsed.slot === 'afternoon' || parsed.slot === 'evening'
-          ? parsed.slot
+        dataObj.slot === 'morning' || dataObj.slot === 'afternoon' || dataObj.slot === 'evening'
+          ? dataObj.slot
           : '',
-      notes: typeof parsed.notes === 'string' ? parsed.notes : '',
+      notes: typeof dataObj.notes === 'string' ? dataObj.notes.slice(0, 500) : '',
     };
   } catch {
+    clearDraft();
     return fallback;
   }
 }
 
 function saveDraft(draft: BookingDraft): void {
   try {
-    safeSessionSet(DRAFT_KEY, JSON.stringify(draft));
+    safeSessionSet(
+      DRAFT_KEY,
+      JSON.stringify({
+        v: 1,
+        expiresAt: Date.now() + DRAFT_TTL_MS,
+        data: draft,
+      })
+    );
   } catch {
     // Ignore serialization edge errors
   }
@@ -272,14 +310,27 @@ function clearDraft(): void {
 function loadLastBooking(): SavedBooking | null {
   try {
     const raw = safeLocalGet(LAST_BOOKING_KEY);
-    if (!raw) return null;
-    const obj = JSON.parse(raw) as Partial<SavedBooking>;
-    if (!obj || typeof obj.bookingId !== 'string' || typeof obj.service !== 'string') return null;
+    if (!raw || raw.length > 1024) return null;
+    const obj = JSON.parse(raw) as unknown;
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+    const rec = obj as Partial<SavedBooking> & { expiresAt?: unknown };
+    if (
+      typeof rec.bookingId !== 'string' ||
+      !rec.bookingId ||
+      rec.bookingId.length > 64 ||
+      typeof rec.service !== 'string' ||
+      !rec.service
+    ) {
+      return null;
+    }
+    if (typeof rec.expiresAt === 'number' && Date.now() > rec.expiresAt) {
+      return null;
+    }
     return {
-      bookingId: obj.bookingId,
-      service: obj.service,
-      lang: obj.lang === 'ta' ? 'ta' : 'en',
-      time: typeof obj.time === 'string' ? obj.time : new Date().toISOString(),
+      bookingId: rec.bookingId,
+      service: rec.service,
+      lang: rec.lang === 'ta' ? 'ta' : 'en',
+      time: typeof rec.time === 'string' ? rec.time.slice(0, 40) : new Date().toISOString(),
     };
   } catch {
     return null;
@@ -293,9 +344,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     lang: getSavedLang(),
     theme: getInitialTheme(),
     isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
-    hasVisitedService: false,
     deferredInstallPrompt: null,
-    installDismissed: wasInstallRecentlyDismissed(),
     showIosSheet: false,
     showInstallGuide: false,
     mobileMenuOpen: false,
@@ -339,6 +388,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
                 href: buildWhatsAppHref(),
                 target: '_blank',
                 rel: 'noopener noreferrer',
+                referrerpolicy: 'no-referrer',
                 class: 'km-btn km-btn-secondary w-full sm:w-auto',
               },
               [iconWhatsApp(18), el('span', {}, [t(lang, 'whatsappLabel')])]
@@ -405,7 +455,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
   window.addEventListener('beforeinstallprompt', (evt) => {
     evt.preventDefault();
     state.deferredInstallPrompt = evt as BeforeInstallPromptEvent;
-    renderInstallBanner();
   });
   window.addEventListener('appinstalled', () => {
     state.deferredInstallPrompt = null;
@@ -455,8 +504,10 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     if (clean === '/terms') return { name: 'terms' };
     if (clean.startsWith('/book/')) {
       const id = clean.slice('/book/'.length).replace(/\/+$/, '');
-      const svc = getServiceById(id);
-      if (svc) return { name: 'book', service: svc };
+      if (/^[a-z0-9-]+$/.test(id)) {
+        const svc = getServiceById(id);
+        if (svc) return { name: 'book', service: svc };
+      }
     }
     return { name: 'home' };
   }
@@ -493,54 +544,75 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     const SVG_NS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('class', 'km-header-wave');
-    svg.setAttribute('viewBox', '0 0 1440 24');
+    svg.setAttribute('viewBox', '0 0 1440 50');
     svg.setAttribute('preserveAspectRatio', 'none');
     svg.setAttribute('aria-hidden', 'true');
 
     const defs = document.createElementNS(SVG_NS, 'defs');
-    const grad = document.createElementNS(SVG_NS, 'linearGradient');
-    grad.setAttribute('id', 'km-wave-grad');
-    grad.setAttribute('x1', '0%');
-    grad.setAttribute('y1', '0%');
-    grad.setAttribute('x2', '100%');
-    grad.setAttribute('y2', '0%');
 
-    const stops: Array<[string, string]> =
+    const addStops = (gradEl: SVGLinearGradientElement, list: Array<[string, string]>) => {
+      for (const [offset, color] of list) {
+        const stop = document.createElementNS(SVG_NS, 'stop');
+        stop.setAttribute('offset', offset);
+        stop.setAttribute('stop-color', color);
+        gradEl.appendChild(stop);
+      }
+    };
+
+    const waveFillGrad = document.createElementNS(SVG_NS, 'linearGradient');
+    waveFillGrad.setAttribute('id', 'km-wave-grad');
+    waveFillGrad.setAttribute('x1', '0%');
+    waveFillGrad.setAttribute('y1', '0%');
+    waveFillGrad.setAttribute('x2', '100%');
+    waveFillGrad.setAttribute('y2', '0%');
+    addStops(
+      waveFillGrad,
       state.theme === 'dark'
         ? [
-            ['0%', '#170803'],
-            ['50%', '#2A1209'],
-            ['86%', '#4E2716'],
-            ['100%', '#7B4726'],
+            ['0%', '#3D2418'],
+            ['38%', '#341E13'],
+            ['72%', '#2B180F'],
+            ['100%', '#23120B'],
           ]
         : [
-            ['0%', '#220E06'],
-            ['45%', '#3C1D11'],
-            ['82%', '#613420'],
-            ['100%', '#9A633A'],
-          ];
+            ['0%', '#F5E6D3'],
+            ['34%', '#ECD7BE'],
+            ['68%', '#E2C6A5'],
+            ['100%', '#D7B48E'],
+          ]
+    );
+    defs.appendChild(waveFillGrad);
 
-    for (const [offset, color] of stops) {
-      const stop = document.createElementNS(SVG_NS, 'stop');
-      stop.setAttribute('offset', offset);
-      stop.setAttribute('stop-color', color);
-      grad.appendChild(stop);
-    }
-    defs.appendChild(grad);
+    const goldBorderGrad = document.createElementNS(SVG_NS, 'linearGradient');
+    goldBorderGrad.setAttribute('id', 'km-wave-gold-border');
+    goldBorderGrad.setAttribute('x1', '0%');
+    goldBorderGrad.setAttribute('y1', '0%');
+    goldBorderGrad.setAttribute('x2', '100%');
+    goldBorderGrad.setAttribute('y2', '0%');
+    addStops(goldBorderGrad, [
+      ['0%', '#C98A24'],
+      ['28%', '#E9B949'],
+      ['55%', '#F6D775'],
+      ['80%', '#DDA132'],
+      ['100%', '#C68621'],
+    ]);
+    defs.appendChild(goldBorderGrad);
+
     svg.appendChild(defs);
 
     const fillPath = document.createElementNS(SVG_NS, 'path');
-    fillPath.setAttribute('d', 'M0,0 L1440,0 L1440,8 C1080,24 720,0 360,16 C180,23 70,15 0,10 Z');
+    fillPath.setAttribute('d', 'M0,0 L1440,0 L1440,17 C980,-10 420,63 0,21 Z');
     fillPath.setAttribute('fill', 'url(#km-wave-grad)');
     svg.appendChild(fillPath);
 
-    const rimPath = document.createElementNS(SVG_NS, 'path');
-    rimPath.setAttribute('d', 'M0,10 C70,15 180,23 360,16 C720,0 1080,24 1440,8');
-    rimPath.setAttribute('fill', 'none');
-    rimPath.setAttribute('stroke', '#EDC497');
-    rimPath.setAttribute('stroke-opacity', '0.42');
-    rimPath.setAttribute('stroke-width', '1.6');
-    svg.appendChild(rimPath);
+    // Tapered golden ribbon border: ~3px at straight ends, visibly thinner (~1.5px) dipping through the curves
+    const goldBorderPath = document.createElementNS(SVG_NS, 'path');
+    goldBorderPath.setAttribute(
+      'd',
+      'M0,21 C420,63 980,-10 1440,17 L1440,22.5 C980,-8.5 420,64.5 0,26.5 Z'
+    );
+    goldBorderPath.setAttribute('fill', 'url(#km-wave-gold-border)');
+    svg.appendChild(goldBorderPath);
 
     return svg;
   }
@@ -606,31 +678,21 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       });
     });
 
-    const desktopInstallBtn = !standalone
-      ? (() => {
-          const btn = el(
-            'button',
-            { type: 'button', class: 'km-header-install' },
-            [iconDownload(16), el('span', {}, [t(lang, 'navInstallApp')])]
-          );
-          btn.addEventListener('click', () => {
-            void triggerInstallApp();
-          });
-          return btn;
-        })()
-      : null;
-
-    const mobileInstallBtn = !standalone
+    // Single Install App button inside the navbar across all screen sizes
+    const installAppBtn = !standalone
       ? (() => {
           const btn = el(
             'button',
             {
               type: 'button',
-              class: 'km-header-install md:hidden',
-              style: 'min-height: 38px; padding: 5px 10px; font-size: 0.8rem;',
+              class: 'km-header-install',
               'aria-label': t(lang, 'navInstallApp'),
             },
-            [iconDownload(15), el('span', {}, [t(lang, 'installButton')])]
+            [
+              iconDownload(15),
+              el('span', { class: 'hidden sm:inline' }, [t(lang, 'navInstallApp')]),
+              el('span', { class: 'sm:hidden' }, [t(lang, 'installButton')]),
+            ]
           );
           btn.addEventListener('click', () => {
             void triggerInstallApp();
@@ -639,26 +701,55 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         })()
       : null;
 
-    const navItems: Array<{ route: 'home' | 'contact' | 'about'; href: string; label: string }> = [
+    const navItems: Array<{ route: 'home' | 'about' | 'contact'; href: string; label: string }> = [
       { route: 'home', href: '#/', label: t(lang, 'navHome') },
-      { route: 'contact', href: '#/contact', label: t(lang, 'navContact') },
       { route: 'about', href: '#/about', label: t(lang, 'navAbout') },
+      { route: 'contact', href: '#/contact', label: t(lang, 'navContact') },
     ];
+
+    const isLandingRoute =
+      currentRouteName === 'home' || currentRouteName === 'about' || currentRouteName === 'contact';
+
+    const handleSectionNavClick = (
+      ev: MouseEvent,
+      targetRoute: 'home' | 'about' | 'contact',
+      targetHref: string
+    ) => {
+      if (!isLandingRoute) return;
+      ev.preventDefault();
+      if (state.mobileMenuOpen) {
+        state.mobileMenuOpen = false;
+        const headerEl = root.querySelector('header.km-header');
+        headerEl?.querySelector('.km-mobile-drawer-wrap')?.remove();
+        const toggle = headerEl?.querySelector('.km-menu-toggle');
+        if (toggle) toggle.setAttribute('aria-expanded', 'false');
+      }
+      setActiveNavRoute(targetRoute);
+      try {
+        window.history.replaceState(null, '', targetHref);
+      } catch {
+        // Ignore history restrictions
+      }
+      scrollToLandingSection(targetRoute, 'smooth');
+    };
 
     const desktopNav = el(
       'nav',
       { class: 'km-nav', 'aria-label': 'Primary' },
-      navItems.map((item) =>
-        el(
+      navItems.map((item) => {
+        const link = el(
           'a',
           {
             href: item.href,
             class: 'km-nav-link',
+            'data-nav-route': item.route,
             'aria-current': currentRouteName === item.route ? 'page' : undefined,
           },
           [item.label]
-        )
-      )
+        );
+        link.addEventListener('click', (ev) => handleSectionNavClick(ev, item.route, item.href));
+        return link;
+      })
     );
 
     const menuToggleBtn = el(
@@ -678,9 +769,10 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     });
 
     const brandLink = el('a', { href: '#/', class: 'km-brand' }, [
-      createLogoImg(32),
+      createLogoImg(28),
       el('span', { class: 'km-brand-name' }, [t(lang, 'appName')]),
     ]);
+    brandLink.addEventListener('click', (ev) => handleSectionNavClick(ev, 'home', '#/'));
 
     const headerChildren: HTMLElement[] = [
       el('div', { class: 'km-header-surface' }, [
@@ -688,8 +780,8 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
           brandLink,
           desktopNav,
           el('div', { class: 'km-header-actions' }, [
-            el('div', { class: 'km-header-desktop-tools' }, [langGroup, themeBtn, desktopInstallBtn]),
-            mobileInstallBtn,
+            el('div', { class: 'km-header-desktop-tools' }, [langGroup, themeBtn]),
+            installAppBtn,
             menuToggleBtn,
           ]),
         ]),
@@ -705,14 +797,15 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         const iconNode =
           item.route === 'home'
             ? iconHome(18)
-            : item.route === 'contact'
-            ? iconPhone(18)
-            : iconInfo(18);
+            : item.route === 'about'
+            ? iconInfo(18)
+            : iconPhone(18);
         const link = el(
           'a',
           {
             href: item.href,
             class: 'km-mobile-nav-item',
+            'data-nav-route': item.route,
             'aria-current': currentRouteName === item.route ? 'page' : undefined,
           },
           [
@@ -720,8 +813,9 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
             iconArrowRight(16),
           ]
         );
-        link.addEventListener('click', () => {
+        link.addEventListener('click', (ev) => {
           state.mobileMenuOpen = false;
+          handleSectionNavClick(ev, item.route, item.href);
         });
         return link;
       });
@@ -780,25 +874,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         });
       });
 
-      const mInstallRow = !standalone
-        ? (() => {
-            const btn = el(
-              'button',
-              {
-                type: 'button',
-                class: 'km-btn km-btn-primary w-full',
-                style: 'min-height: 46px; padding: 10px 16px;',
-              },
-              [iconDownload(18), el('span', {}, [t(lang, 'navInstallApp')])]
-            );
-            btn.addEventListener('click', () => {
-              state.mobileMenuOpen = false;
-              void triggerInstallApp();
-            });
-            return btn;
-          })()
-        : null;
-
       const drawer = el(
         'div',
         {
@@ -817,7 +892,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
             ]),
             mThemeBtn,
           ]),
-          mInstallRow,
           el('div', { class: 'grid grid-cols-2 gap-2 pt-1' }, [
             el(
               'a',
@@ -834,6 +908,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
                 href: buildWhatsAppHref(),
                 target: '_blank',
                 rel: 'noopener noreferrer',
+                referrerpolicy: 'no-referrer',
                 class: 'km-btn km-btn-secondary',
                 style: 'min-height: 44px; padding: 8px 10px; font-size: 0.9rem;',
               },
@@ -872,6 +947,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
                   href: 'https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors',
                   target: '_blank',
                   rel: 'noopener noreferrer',
+                  referrerpolicy: 'no-referrer',
                   class: 'underline font-semibold',
                   style: 'color: inherit;',
                 },
@@ -926,78 +1002,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     }
 
     return stack;
-  }
-
-  function renderInstallBanner(): void {
-    const slot = document.getElementById('km-install-slot');
-    if (!slot) return;
-    slot.replaceChildren();
-
-    if (
-      isStandaloneApp() ||
-      state.installDismissed ||
-      !state.hasVisitedService ||
-      (!state.deferredInstallPrompt && !isIosSafari())
-    ) {
-      return;
-    }
-
-    const lang = state.lang;
-    const installBtn = el(
-      'button',
-      {
-        type: 'button',
-        class: 'km-btn km-btn-primary',
-        style: 'min-height: 44px; padding: 10px 16px; font-size: 0.9375rem;',
-      },
-      [t(lang, 'installButton')]
-    );
-    installBtn.addEventListener('click', async () => {
-      if (state.deferredInstallPrompt) {
-        await state.deferredInstallPrompt.prompt();
-        const choice = await state.deferredInstallPrompt.userChoice;
-        if (choice.outcome === 'accepted') {
-          state.deferredInstallPrompt = null;
-        }
-        renderInstallBanner();
-      } else if (isIosSafari()) {
-        state.showIosSheet = true;
-        renderIosSheet();
-      }
-    });
-
-    const dismissBtn = el(
-      'button',
-      {
-        type: 'button',
-        class: 'km-btn km-btn-secondary',
-        style: 'min-height: 44px; padding: 10px 14px; font-size: 0.9375rem;',
-      },
-      [t(lang, 'dismissButton')]
-    );
-    dismissBtn.addEventListener('click', () => {
-      state.installDismissed = true;
-      safeLocalSet(INSTALL_DISMISS_KEY, String(Date.now()));
-      renderInstallBanner();
-    });
-
-    const card = el(
-      'aside',
-      {
-        class: 'km-card p-4 mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3',
-        'aria-label': t(lang, 'installBannerTitle'),
-      },
-      [
-        el('div', {}, [
-          el('p', { class: 'font-semibold text-base' }, [t(lang, 'installBannerTitle')]),
-          el('p', { class: 'text-sm mt-1', style: 'color: var(--text-secondary);' }, [
-            t(lang, 'installBannerDesc'),
-          ]),
-        ]),
-        el('div', { class: 'flex items-center gap-2 shrink-0' }, [dismissBtn, installBtn]),
-      ]
-    );
-    slot.appendChild(card);
   }
 
   function renderIosSheet(): void {
@@ -1087,9 +1091,10 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       ? el(
           'a',
           {
-            href: window.location.href,
+            href: getSafeSameOriginUrl(),
             target: '_blank',
             rel: 'noopener noreferrer',
+            referrerpolicy: 'no-referrer',
             class: 'km-btn km-btn-primary w-full',
           },
           [iconExternalLink(18), el('span', {}, [t(lang, 'installGuideOpenTab')])]
@@ -1145,28 +1150,35 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     closeBtn.focus();
   }
 
+  function setActiveNavRoute(active: 'home' | 'about' | 'contact'): void {
+    const links = root.querySelectorAll<HTMLElement>('[data-nav-route]');
+    links.forEach((link) => {
+      if (link.getAttribute('data-nav-route') === active) {
+        link.setAttribute('aria-current', 'page');
+      } else {
+        link.removeAttribute('aria-current');
+      }
+    });
+  }
+
+  function scrollToLandingSection(
+    section: 'home' | 'about' | 'contact',
+    behavior: ScrollBehavior = 'smooth'
+  ): void {
+    if (section === 'home') {
+      window.scrollTo({ top: 0, behavior });
+      return;
+    }
+    const targetId = section === 'about' ? 'about-section' : 'contact-section';
+    const target = document.getElementById(targetId);
+    if (target) {
+      target.scrollIntoView({ behavior, block: 'start' });
+    }
+  }
+
   function renderFooter(): HTMLElement {
     const lang = state.lang;
     const year = new Date().getFullYear();
-
-    const iosBtn = isIosSafari()
-      ? (() => {
-          const btn = el(
-            'button',
-            {
-              type: 'button',
-              class: 'text-left underline underline-offset-4 bg-transparent border-0 p-0 cursor-pointer font-medium',
-              style: 'color: var(--text-primary); min-height: 44px;',
-            },
-            [t(lang, 'footerInstallIos')]
-          );
-          btn.addEventListener('click', () => {
-            state.showIosSheet = true;
-            renderIosSheet();
-          });
-          return btn;
-        })()
-      : null;
 
     const currentTier = document.documentElement.getAttribute('data-fx');
     const fxToggleBtn = el(
@@ -1175,7 +1187,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         type: 'button',
         'data-fx-toggle': 'true',
         class: 'underline underline-offset-4 bg-transparent border-0 p-0 cursor-pointer font-medium',
-        style: 'color: var(--text-primary); min-height: 44px;',
+        style: 'color: var(--text-primary);',
       },
       [
         `${t(lang, 'fxToggleLabel')} ${
@@ -1187,54 +1199,34 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     return el(
       'footer',
       {
-        class: 'mt-14 border-t',
+        class: 'km-footer border-t',
         style: 'border-color: var(--border-color); background-color: var(--bg-surface-subtle);',
       },
       [
-        el('div', { class: 'km-container py-8 flex flex-col gap-6' }, [
-          el('div', { class: 'flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4' }, [
-            el('div', { class: 'flex items-center gap-3' }, [
-              createLogoImg(40),
-              el('div', {}, [
-                el('p', { class: 'font-semibold text-base' }, [t(lang, 'appName')]),
-                el('p', { class: 'text-sm', style: 'color: var(--text-secondary);' }, [
-                  `${t(lang, 'footerServiceAreaLabel')}: ${t(lang, 'footerServiceAreaValue')}`,
-                ]),
+        el('div', { class: 'km-container py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs sm:text-sm' }, [
+          el('div', { class: 'flex items-center gap-2 min-w-0' }, [
+            createLogoImg(24),
+            el('p', { class: 'truncate' }, [
+              el('span', { class: 'font-semibold' }, [t(lang, 'appName')]),
+              el('span', { style: 'color: var(--text-secondary);' }, [
+                ` · ${t(lang, 'footerServiceAreaValue')}`,
               ]),
-            ]),
-            el('div', { class: 'flex flex-wrap items-center gap-3' }, [
-              el(
-                'a',
-                { href: buildCallHref(), class: 'km-btn km-btn-secondary', style: 'min-height: 44px; padding: 8px 16px;' },
-                [iconPhone(18), el('span', {}, [`${t(lang, 'callLabel')}: ${CONFIG.CALL_NUMBER}`])]
-              ),
-              el(
-                'a',
-                {
-                  href: buildWhatsAppHref(),
-                  target: '_blank',
-                  rel: 'noopener noreferrer',
-                  class: 'km-btn km-btn-secondary',
-                  style: 'min-height: 44px; padding: 8px 16px;',
-                },
-                [iconWhatsApp(18), el('span', {}, [t(lang, 'whatsappLabel')])]
-              ),
             ]),
           ]),
           el(
             'div',
             {
-              class: 'pt-4 border-t flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-sm',
-              style: 'border-color: var(--border-color); color: var(--text-secondary);',
+              class: 'flex flex-wrap items-center gap-x-4 gap-y-1',
+              style: 'color: var(--text-secondary);',
             },
             [
-              el('nav', { class: 'flex flex-wrap items-center gap-5', 'aria-label': 'Legal' }, [
+              el('nav', { class: 'flex flex-wrap items-center gap-x-4 gap-y-1', 'aria-label': 'Legal' }, [
                 el(
                   'a',
                   {
                     href: '#/privacy',
-                    class: 'underline underline-offset-4 inline-flex items-center',
-                    style: 'color: var(--text-primary); min-height: 44px;',
+                    class: 'underline underline-offset-4 inline-flex items-center py-0.5',
+                    style: 'color: var(--text-primary);',
                   },
                   [t(lang, 'footerPrivacy')]
                 ),
@@ -1242,12 +1234,11 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
                   'a',
                   {
                     href: '#/terms',
-                    class: 'underline underline-offset-4 inline-flex items-center',
-                    style: 'color: var(--text-primary); min-height: 44px;',
+                    class: 'underline underline-offset-4 inline-flex items-center py-0.5',
+                    style: 'color: var(--text-primary);',
                   },
                   [t(lang, 'footerTerms')]
                 ),
-                iosBtn,
                 fxToggleBtn,
               ]),
               el('p', {}, [t(lang, 'footerCopyright', { year })]),
@@ -1262,7 +1253,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     const lang = state.lang;
     main.appendChild(claySpriteSvg());
 
-    const ctaBtn = el('button', { type: 'button', class: 'km-btn km-btn-primary mt-6 w-full sm:w-auto' }, [
+    const ctaBtn = el('button', { type: 'button', class: 'km-btn km-btn-primary w-full sm:w-auto' }, [
       t(lang, 'heroCta'),
       iconArrowRight(18),
     ]);
@@ -1282,7 +1273,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       'a',
       {
         href: '#/book/plumbing',
-        class: 'km-btn km-btn-secondary mt-3 sm:mt-6 w-full sm:w-auto',
+        class: 'km-btn km-btn-secondary w-full sm:w-auto',
       },
       [SERVICES[0].name[lang]]
     );
@@ -1335,15 +1326,15 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       )
     );
 
-    const heroVisual = el('div', { class: 'fx-hero-mid' }, [
+    const heroVisual = el('div', { class: 'fx-hero-mid w-full' }, [
       el('div', { class: 'km-hero-stage' }, [
         el('div', { class: 'km-hero-3d-frame' }, [
-          el('div', { class: 'flex items-center justify-between mb-2 px-1' }, [
-            el('div', { class: 'flex items-center gap-2' }, [
-              createLogoImg(28),
-              el('span', { class: 'font-semibold text-sm' }, [t(lang, 'appName')]),
+          el('div', { class: 'flex flex-wrap items-center justify-between gap-2 mb-2 px-1' }, [
+            el('div', { class: 'flex items-center gap-2 min-w-0' }, [
+              createLogoImg(26),
+              el('span', { class: 'font-semibold text-sm truncate' }, [t(lang, 'appName')]),
             ]),
-            el('span', { class: 'text-xs font-medium', style: 'color: var(--text-secondary);' }, [
+            el('span', { class: 'text-xs font-medium shrink-0', style: 'color: var(--text-secondary);' }, [
               CONFIG.SERVICE_AREA,
             ]),
           ]),
@@ -1353,36 +1344,47 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       clayCluster,
     ]);
 
-    const glassChips = el('div', { class: 'fx-hero-front', 'aria-hidden': 'true' }, [
-      el('span', { class: 'fx-glass-chip fx-chip-float' }, [t(lang, 'chipPlumbing')]),
-      el('span', { class: 'fx-glass-chip fx-chip-float' }, [t(lang, 'chipElectrical')]),
-      el('span', { class: 'fx-glass-chip fx-chip-float' }, [t(lang, 'chipWeCallYou')]),
+    const weCallYouChip = el(
+      'a',
+      { href: '#contact-section', class: 'km-hero-chip-btn' },
+      [t(lang, 'chipWeCallYou')]
+    );
+    weCallYouChip.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      setActiveNavRoute('contact');
+      scrollToLandingSection('contact', 'smooth');
+    });
+
+    const heroChips = el('div', { class: 'km-hero-chips', role: 'group', 'aria-label': t(lang, 'servicesHeading') }, [
+      el('a', { href: '#/book/plumbing', class: 'km-hero-chip-btn' }, [t(lang, 'chipPlumbing')]),
+      el('a', { href: '#/book/electrical', class: 'km-hero-chip-btn' }, [t(lang, 'chipElectrical')]),
+      weCallYouChip,
     ]);
 
-    const hero = el('section', { class: 'km-container pt-6 pb-3 sm:pt-10 sm:pb-6' }, [
-      el('div', { class: 'km-card fx-hero-wrap fx-spotlight fx-hero-scroll p-5 sm:p-10' }, [
+    const hero = el('section', { class: 'km-container pt-4 pb-3 sm:pt-7 sm:pb-5 lg:pt-9 lg:pb-6' }, [
+      el('div', { class: 'km-card km-hero-card fx-hero-wrap fx-spotlight' }, [
         heroBack,
-        el('div', { class: 'fx-hero-content grid grid-cols-1 lg:grid-cols-12 gap-7 items-center' }, [
-          el('div', { class: 'lg:col-span-7' }, [
-            el('p', { class: 'text-sm sm:text-base font-medium mb-2', style: 'color: var(--text-secondary);' }, [
+        el('div', { class: 'fx-hero-content grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6 lg:gap-9 items-center' }, [
+          el('div', { class: 'md:col-span-7 min-w-0 flex flex-col' }, [
+            el('p', { class: 'text-sm sm:text-base font-medium mb-1.5', style: 'color: var(--text-secondary);' }, [
               t(lang, 'heroAreaNote'),
             ]),
             el('h1', { id: 'page-heading', tabindex: '-1', class: 'km-hero-title' }, [
               t(lang, 'heroHeadline'),
             ]),
-            el('p', { class: 'mt-3 text-base sm:text-lg font-semibold', style: 'color: var(--text-primary);' }, [
+            el('p', { class: 'mt-2.5 sm:mt-3 text-base sm:text-lg font-semibold km-hero-accent' }, [
               `${t(lang, 'heroShortTap')} ${t(lang, 'heroShortSorted')}`,
             ]),
-            el('p', { class: 'mt-2 text-base sm:text-lg max-w-2xl', style: 'color: var(--text-secondary);' }, [
+            el('p', { class: 'mt-1.5 sm:mt-2 text-sm sm:text-base lg:text-lg max-w-2xl', style: 'color: var(--text-secondary);' }, [
               t(lang, 'heroSubtitle'),
             ]),
-            glassChips,
-            el('div', { class: 'flex flex-col sm:flex-row sm:items-center gap-3' }, [
+            heroChips,
+            el('div', { class: 'mt-5 sm:mt-6 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3' }, [
               ctaBtn,
               quickPlumbingBtn,
             ]),
           ]),
-          el('div', { class: 'lg:col-span-5' }, [heroVisual]),
+          el('div', { class: 'md:col-span-5 min-w-0 flex flex-col items-center justify-center' }, [heroVisual]),
         ]),
       ]),
     ]);
@@ -1398,7 +1400,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     ]);
 
     // Services section (E2 3D service cards)
-    const cardsGrid = el('div', { class: 'fx-cards-perspective grid grid-cols-1 md:grid-cols-2 gap-6 mt-5' });
+    const cardsGrid = el('div', { class: 'fx-cards-perspective grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 mt-4 items-stretch' });
     SERVICES.forEach((svc) => {
       const mediaBox = el('div', {
         class: 'w-full km-service-media',
@@ -1418,7 +1420,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         },
         [
           mediaBox,
-          el('div', { class: 'fx-card-flat p-5 sm:p-7 flex-1 flex flex-col justify-between' }, [
+          el('div', { class: 'fx-card-flat p-5 sm:p-6 flex-1 flex flex-col justify-between' }, [
             el('div', {}, [
               el('h3', { class: 'text-xl sm:text-2xl font-semibold' }, [svc.name[lang]]),
               el('p', { class: 'mt-2 text-base sm:text-lg', style: 'color: var(--text-secondary);' }, [
@@ -1433,9 +1435,13 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       cardsGrid.appendChild(card);
     });
 
-    const servicesSection = el('section', { id: 'services', class: 'km-container py-6' }, [
-      el('h2', { class: 'text-2xl sm:text-3xl font-semibold' }, [t(lang, 'servicesHeading')]),
-      el('p', { class: 'mt-1.5 text-base sm:text-lg', style: 'color: var(--text-secondary);' }, [
+    const servicesSection = el('section', { id: 'services', class: 'km-container km-scroll-section py-5 sm:py-6' }, [
+      el('div', { class: 'km-section-divider-title mb-2' }, [
+        el('h2', { class: 'text-2xl sm:text-3xl font-semibold text-center' }, [
+          t(lang, 'servicesHeading'),
+        ]),
+      ]),
+      el('p', { class: 'mt-1 text-base sm:text-lg text-center max-w-2xl mx-auto', style: 'color: var(--text-secondary);' }, [
         t(lang, 'servicesSubheading'),
       ]),
       cardsGrid,
@@ -1469,22 +1475,19 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       ]);
     }
 
-    // Live Google Maps Vaniyambadi Service Area (lazy-loaded on intersection)
-    const mapCanvas = el('div', { class: 'km-map-canvas km-skeleton flex items-center justify-center p-4 text-center' }, [
-      el('p', { class: 'text-sm font-medium', style: 'color: var(--text-secondary);' }, [
-        t(lang, 'mapLoading'),
-      ]),
+    // Hardcoded Non-Interactive Vaniyambadi Service Area Map (zero API-key dependency; works on GitHub Pages & offline)
+    const staticMapFrame = el('div', { class: 'km-static-map-frame' }, [
+      vaniyambadiStaticMapSvg(lang),
     ]);
-    const mapDebugSlot = el('div');
 
     const bookPinPlumbingBtn = el(
       'button',
-      { type: 'button', class: 'km-btn km-btn-primary w-full sm:w-auto', style: 'min-height: 48px; padding: 10px 18px;' },
+      { type: 'button', class: 'km-btn km-btn-primary w-full sm:w-auto', style: 'min-height: 46px; padding: 9px 16px;' },
       [t(lang, 'mapBookPlumbing')]
     );
     const bookPinElectricalBtn = el(
       'button',
-      { type: 'button', class: 'km-btn km-btn-secondary w-full sm:w-auto', style: 'min-height: 48px; padding: 10px 18px;' },
+      { type: 'button', class: 'km-btn km-btn-secondary w-full sm:w-auto', style: 'min-height: 46px; padding: 9px 16px;' },
       [t(lang, 'mapBookElectrical')]
     );
     const openExternalMapsBtn = el(
@@ -1493,8 +1496,9 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         href: `https://www.google.com/maps/search/?api=1&query=${CONFIG.SERVICE_AREA_CENTER.lat},${CONFIG.SERVICE_AREA_CENTER.lng}`,
         target: '_blank',
         rel: 'noopener noreferrer',
+        referrerpolicy: 'no-referrer',
         class: 'km-btn km-btn-secondary w-full sm:w-auto',
-        style: 'min-height: 48px; padding: 10px 16px;',
+        style: 'min-height: 46px; padding: 9px 14px;',
       },
       [el('span', {}, [t(lang, 'mapOpenExternal')]), iconExternalLink(16)]
     );
@@ -1512,7 +1516,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     const mapSelectionBar = el(
       'div',
       {
-        class: 'mt-4 p-4 rounded-xl flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4',
+        class: 'mt-4 p-4 rounded-xl flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5',
         style: 'background-color: var(--bg-surface-subtle); border: 1px solid var(--border-color);',
       },
       [
@@ -1533,82 +1537,23 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       ]
     );
 
-    let disposeMapInstance: (() => void) | null = null;
-    let mapMounted = false;
-
-    const showMapFallback = () => {
-      mapCanvas.classList.remove('km-skeleton');
-      showFallback(mapCanvas, {
-        title: t(lang, 'mapFallbackTitle'),
-        desc: t(lang, 'mapFallbackDesc'),
-        retryLabel: t(lang, 'mapRetryBtn'),
-        externalLabel: t(lang, 'mapOpenExternal'),
-        onRetry: () => {
-          mapMounted = false;
-          mapCanvas.classList.add('km-skeleton');
-          mapCanvas.replaceChildren(
-            el('p', { class: 'text-sm font-medium', style: 'color: var(--text-secondary);' }, [
-              t(lang, 'mapLoading'),
-            ])
-          );
-          void triggerMapMount();
-        },
-      });
-    };
-
-    const triggerMapMount = async () => {
-      if (mapMounted) return;
-      mapMounted = true;
-      disposeMapInstance = await initServiceAreaMap({
-        canvasEl: mapCanvas,
-        debugSlot: mapDebugSlot,
-        lang,
-        theme: state.theme,
-        onFallback: () => showMapFallback(),
-      });
-      mapCanvas.classList.remove('km-skeleton');
-    };
-
     const mapSection = el(
       'section',
-      { id: 'service-area-map', class: 'km-container py-6 fx-below-fold fx-reveal' },
+      { id: 'service-area-map', class: 'km-container py-5 sm:py-6 fx-below-fold fx-reveal' },
       [
         el('div', { class: 'km-card p-5 sm:p-7' }, [
           el('div', { class: 'flex items-center gap-2.5' }, [
             iconMapPin(24),
-            el('h2', { class: 'text-2xl sm:text-3xl font-semibold' }, [t(lang, 'mapHeading')]),
+            el('h2', { class: 'text-xl sm:text-3xl font-semibold' }, [t(lang, 'mapHeading')]),
           ]),
           el('p', { class: 'mt-1.5 mb-4 text-base sm:text-lg', style: 'color: var(--text-secondary);' }, [
             t(lang, 'mapSubheading', { km: CONFIG.SERVICE_AREA_RADIUS_KM }),
           ]),
-          mapCanvas,
-          mapDebugSlot,
+          staticMapFrame,
           mapSelectionBar,
         ]),
       ]
     );
-
-    if (typeof IntersectionObserver === 'function') {
-      const mapObserver = new IntersectionObserver(
-        (entries) => {
-          if (entries.some((e) => e.isIntersecting)) {
-            mapObserver.disconnect();
-            void triggerMapMount();
-          }
-        },
-        { rootMargin: '240px 0px' }
-      );
-      mapObserver.observe(mapSection);
-      activeRouteCleanup = () => {
-        mapObserver.disconnect();
-        if (disposeMapInstance) disposeMapInstance();
-      };
-    } else {
-      void triggerMapMount();
-      activeRouteCleanup = () => {
-        if (disposeMapInstance) disposeMapInstance();
-      };
-    }
 
     // E4: How it works (isometric 4-step path with flat text overlay)
     const steps: Array<{ num: string; title: keyof TranslationDict; desc: keyof TranslationDict }> = [
@@ -1663,17 +1608,22 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       ]),
     ]);
 
-    main.appendChild(hero);
-    main.appendChild(marqueeSection);
-    main.appendChild(servicesSection);
-    if (explainerSection) main.appendChild(explainerSection);
-    main.appendChild(mapSection);
-    main.appendChild(howSection);
-    main.appendChild(trustSection);
+    const homeSection = el('div', { id: 'home-section', class: 'km-scroll-section' }, [
+      hero,
+      marqueeSection,
+      servicesSection,
+      explainerSection,
+      mapSection,
+      howSection,
+      trustSection,
+    ]);
+
+    main.appendChild(homeSection);
+    main.appendChild(buildAboutSection());
+    main.appendChild(buildContactSection());
   }
 
   function renderBookingForm(main: HTMLElement, svc: ServiceDefinition): void {
-    state.hasVisitedService = true;
     const lang = state.lang;
     const draft = loadDraft();
     const idempotencyKey = getOrCreateIdempotencyKey();
@@ -1700,23 +1650,42 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
 
     const container = el('div', { class: 'km-container-form pt-6 pb-24 sm:pb-10' });
 
-    // Locked service chip with Change link
-    const lockedChip = el('div', { class: 'km-card p-4 sm:p-5 mb-5 flex items-center justify-between gap-3' }, [
-      el('div', {}, [
+    const clearDraftBtn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'km-btn km-btn-secondary',
+        style: 'min-height: 44px; padding: 8px 14px; font-size: 0.9rem;',
+      },
+      [t(lang, 'clearFormBtn')]
+    );
+    clearDraftBtn.addEventListener('click', () => {
+      clearDraft();
+      clearIdempotencyKey();
+      showToast(t(lang, 'clearFormDoneToast'));
+      render(false);
+    });
+
+    // Locked service chip with Clear & Change actions
+    const lockedChip = el('div', { class: 'km-card p-4 sm:p-5 mb-5 flex flex-wrap items-center justify-between gap-3' }, [
+      el('div', { class: 'min-w-0' }, [
         el('p', { class: 'text-sm font-medium', style: 'color: var(--text-secondary);' }, [
           t(lang, 'selectedServiceLabel'),
         ]),
         el('p', { class: 'text-xl font-semibold mt-0.5' }, [svc.name[lang]]),
       ]),
-      el(
-        'a',
-        {
-          href: '#/',
-          class: 'km-btn km-btn-secondary',
-          style: 'min-height: 44px; padding: 8px 16px; font-size: 0.9375rem;',
-        },
-        [t(lang, 'changeServiceLink')]
-      ),
+      el('div', { class: 'flex items-center gap-2 shrink-0' }, [
+        clearDraftBtn,
+        el(
+          'a',
+          {
+            href: '#/',
+            class: 'km-btn km-btn-secondary',
+            style: 'min-height: 44px; padding: 8px 16px; font-size: 0.9375rem;',
+          },
+          [t(lang, 'changeServiceLink')]
+        ),
+      ]),
     ]);
 
     const heading = el('h1', { id: 'page-heading', tabindex: '-1', class: 'text-2xl sm:text-3xl font-semibold' }, [
@@ -2454,10 +2423,21 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         updateProgressRail();
       };
 
+      const hasMapsKey = Boolean(getConfiguredMapsKey());
       let pickerMounted = false;
+      const mountStaticFallbackMap = () => {
+        pickerCanvas.classList.remove('km-skeleton', 'km-picker-canvas');
+        pickerCanvas.classList.add('km-static-map-frame', 'mt-3');
+        pickerCanvas.replaceChildren(vaniyambadiStaticMapSvg(lang));
+      };
+
       const mountPickerMap = async () => {
         if (pickerMounted) return;
         pickerMounted = true;
+        if (!hasMapsKey) {
+          mountStaticFallbackMap();
+          return;
+        }
         pickerController = await initPicker({
           canvasEl: pickerCanvas,
           debugSlot: pickerDebugSlot,
@@ -2487,19 +2467,45 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         pickerCanvas.classList.remove('km-skeleton');
       };
 
+      const directGeolocateFallback = (): Promise<'ok' | 'denied' | 'timeout' | 'unsupported'> => {
+        if (!navigator.geolocation) return Promise.resolve('unsupported');
+        return new Promise((resolve) => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              const lat = roundCoord6(pos.coords.latitude);
+              const lng = roundCoord6(pos.coords.longitude);
+              syncPickerUi(
+                {
+                  lat,
+                  lng,
+                  mapsLink: `https://www.google.com/maps?q=${lat},${lng}`,
+                  outsideArea: isPinOutsideServiceArea(lat, lng),
+                },
+                true
+              );
+              resolve('ok');
+            },
+            (err) => {
+              if (err.code === err.PERMISSION_DENIED) resolve('denied');
+              else if (err.code === err.TIMEOUT) resolve('timeout');
+              else resolve('unsupported');
+            },
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+          );
+        });
+      };
+
       locateBtn.addEventListener('click', async () => {
         showGeoStatus(null);
         if (!pickerMounted) {
           await mountPickerMap();
         }
-        if (!pickerController) {
-          showGeoStatus(t(lang, 'pickerGeoUnsupported'));
-          return;
-        }
         locateBtn.disabled = true;
         const labelSpan = locateBtn.querySelector('span');
         if (labelSpan) labelSpan.textContent = t(lang, 'pickerLocating');
-        const outcome = await pickerController.locateMe();
+        const outcome = pickerController
+          ? await pickerController.locateMe()
+          : await directGeolocateFallback();
         locateBtn.disabled = false;
         if (labelSpan) labelSpan.textContent = t(lang, 'pickerUseLocationBtn');
 
@@ -2524,7 +2530,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       pickerCard.appendChild(pickerTitle);
       pickerCard.appendChild(pickerHint);
 
-      if (CONFIG.MAP_SEARCH_ENABLED) {
+      if (CONFIG.MAP_SEARCH_ENABLED && hasMapsKey) {
         const searchInput = el('input', {
           type: 'search',
           class: 'km-input mt-3',
@@ -2553,7 +2559,9 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
 
       sec3.appendChild(pickerCard);
 
-      if (typeof IntersectionObserver === 'function') {
+      if (!hasMapsKey) {
+        void mountPickerMap();
+      } else if (typeof IntersectionObserver === 'function') {
         pickerObserver = new IntersectionObserver(
           (entries) => {
             if (entries.some((e) => e.isIntersecting)) {
@@ -2913,6 +2921,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
               href: buildWhatsAppHref(),
               target: '_blank',
               rel: 'noopener noreferrer',
+              referrerpolicy: 'no-referrer',
               class: 'km-btn km-btn-secondary',
             },
             [iconWhatsApp(18), el('span', {}, [t(lang, 'whatsappLabel')])]
@@ -3005,11 +3014,12 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
 
         if (result.ok) {
           formState = 'success';
-          const saved: SavedBooking = {
+          const saved: SavedBooking & { expiresAt: number } = {
             bookingId: result.bookingId,
             service: svc.id,
             lang,
             time: new Date().toISOString(),
+            expiresAt: Date.now() + LAST_BOOKING_TTL_MS,
           };
           safeLocalSet(LAST_BOOKING_KEY, JSON.stringify(saved));
           clearDraft();
@@ -3107,6 +3117,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         href: buildWhatsAppHref(waMessage),
         target: '_blank',
         rel: 'noopener noreferrer',
+        referrerpolicy: 'no-referrer',
         class: 'km-btn km-btn-primary w-full',
       },
       [iconWhatsApp(20), el('span', {}, [t(lang, 'doneWhatsappBtn')])]
@@ -3248,88 +3259,89 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     main.appendChild(container);
   }
 
-  function renderContact(main: HTMLElement): void {
+  function buildContactSection(): HTMLElement {
     const lang = state.lang;
-    const container = el('div', { class: 'km-container pt-8 pb-12 max-w-2xl' });
 
     const headingWrap = el('div', { class: 'km-section-divider-title' }, [
-      el('h1', { id: 'page-heading', tabindex: '-1', class: 'text-2xl sm:text-3xl font-semibold' }, [
+      el('h2', { class: 'text-2xl sm:text-3xl font-semibold text-center' }, [
         t(lang, 'contactTitle'),
       ]),
     ]);
 
-    const cards = el('div', { class: 'flex flex-col gap-4' }, [
-      el('article', { class: 'km-card km-info-card' }, [
-        el('div', { class: 'km-info-icon-col' }, [iconHeadset(46)]),
-        el('div', { class: 'flex flex-col gap-2' }, [
-          el('h2', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'contactSupportTitle')]),
-          el('p', { class: 'text-sm sm:text-base', style: 'color: var(--text-secondary);' }, [
-            t(lang, 'contactSupportDesc'),
-          ]),
-          el('div', { class: 'mt-1' }, [
-            el(
-              'a',
-              { href: buildCallHref(), class: 'km-btn km-btn-primary', style: 'min-height: 44px; padding: 9px 18px;' },
-              [iconPhone(17), el('span', {}, [t(lang, 'contactCallBtn')])]
-            ),
-          ]),
+    const cards = el('div', { class: 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 items-stretch' }, [
+      el('article', { class: 'km-card km-interactive-card km-contact-card' }, [
+        el('div', { class: 'flex items-center gap-3' }, [
+          el('div', { style: 'color: var(--text-primary);' }, [iconHeadset(32)]),
+          el('h3', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'contactSupportTitle')]),
+        ]),
+        el('p', { class: 'text-sm sm:text-base', style: 'color: var(--text-secondary);' }, [
+          t(lang, 'contactSupportDesc'),
+        ]),
+        el('div', { class: 'mt-auto pt-1' }, [
+          el(
+            'a',
+            { href: buildCallHref(), class: 'km-btn km-btn-primary w-full sm:w-auto', style: 'min-height: 44px; padding: 9px 18px;' },
+            [iconPhone(17), el('span', {}, [t(lang, 'contactCallBtn')])]
+          ),
         ]),
       ]),
-      el('article', { class: 'km-card km-info-card' }, [
-        el('div', { class: 'km-info-icon-col' }, [iconMail(46)]),
-        el('div', { class: 'flex flex-col gap-2' }, [
-          el('h2', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'contactEmailTitle')]),
-          el('p', { class: 'text-sm sm:text-base', style: 'color: var(--text-secondary);' }, [
-            t(lang, 'contactEmailDesc'),
-          ]),
-          el('div', { class: 'mt-1' }, [
-            el(
-              'a',
-              {
-                href: `mailto:${CONFIG.SUPPORT_EMAIL}`,
-                class: 'km-btn km-btn-primary',
-                style: 'min-height: 44px; padding: 9px 18px;',
-              },
-              [el('span', {}, [t(lang, 'contactEmailBtn')])]
-            ),
-          ]),
+      el('article', { class: 'km-card km-interactive-card km-contact-card' }, [
+        el('div', { class: 'flex items-center gap-3' }, [
+          el('div', { style: 'color: var(--text-primary);' }, [iconMail(32)]),
+          el('h3', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'contactEmailTitle')]),
+        ]),
+        el('p', { class: 'text-sm sm:text-base', style: 'color: var(--text-secondary);' }, [
+          t(lang, 'contactEmailDesc'),
+        ]),
+        el('div', { class: 'mt-auto pt-1' }, [
+          el(
+            'a',
+            {
+              href: `mailto:${CONFIG.SUPPORT_EMAIL}`,
+              class: 'km-btn km-btn-primary w-full sm:w-auto',
+              style: 'min-height: 44px; padding: 9px 18px;',
+            },
+            [el('span', {}, [t(lang, 'contactEmailBtn')])]
+          ),
         ]),
       ]),
-      el('article', { class: 'km-card km-info-card' }, [
-        el('div', { class: 'km-info-icon-col' }, [iconWhatsApp(42)]),
-        el('div', { class: 'flex flex-col gap-2' }, [
-          el('h2', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'contactWaTitle')]),
-          el('p', { class: 'text-sm sm:text-base', style: 'color: var(--text-secondary);' }, [
-            t(lang, 'contactWaDesc'),
-          ]),
-          el('div', { class: 'mt-1' }, [
-            el(
-              'a',
-              {
-                href: buildWhatsAppHref(),
-                target: '_blank',
-                rel: 'noopener noreferrer',
-                class: 'km-btn km-btn-primary',
-                style: 'min-height: 44px; padding: 9px 18px;',
-              },
-              [iconWhatsApp(17), el('span', {}, [t(lang, 'contactWaBtn')])]
-            ),
-          ]),
+      el('article', { class: 'km-card km-interactive-card km-contact-card sm:col-span-2 lg:col-span-1' }, [
+        el('div', { class: 'flex items-center gap-3' }, [
+          el('div', { style: 'color: var(--text-primary);' }, [iconWhatsApp(30)]),
+          el('h3', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'contactWaTitle')]),
+        ]),
+        el('p', { class: 'text-sm sm:text-base', style: 'color: var(--text-secondary);' }, [
+          t(lang, 'contactWaDesc'),
+        ]),
+        el('div', { class: 'mt-auto pt-1' }, [
+          el(
+            'a',
+            {
+              href: buildWhatsAppHref(),
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              referrerpolicy: 'no-referrer',
+              class: 'km-btn km-btn-primary w-full sm:w-auto',
+              style: 'min-height: 44px; padding: 9px 18px;',
+            },
+            [iconWhatsApp(17), el('span', {}, [t(lang, 'contactWaBtn')])]
+          ),
         ]),
       ]),
     ]);
 
-    container.appendChild(headingWrap);
-    container.appendChild(cards);
-    main.appendChild(container);
+    return el(
+      'section',
+      { id: 'contact-section', class: 'km-contact-band km-scroll-section fx-below-fold' },
+      [el('div', { class: 'km-container' }, [headingWrap, cards])]
+    );
   }
 
-  function renderAbout(main: HTMLElement): void {
+  function buildAboutSection(): HTMLElement {
     const lang = state.lang;
-    const container = el('div', { class: 'km-container pt-8 pb-12 max-w-2xl' });
 
     const headingWrap = el('div', { class: 'km-section-divider-title' }, [
-      el('h1', { id: 'page-heading', tabindex: '-1', class: 'text-2xl sm:text-3xl font-semibold' }, [
+      el('h2', { class: 'text-2xl sm:text-3xl font-semibold text-center' }, [
         t(lang, 'aboutTitle'),
       ]),
     ]);
@@ -3338,11 +3350,11 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       ['aboutWhy1', 'aboutWhy2', 'aboutWhy3', 'aboutWhy4'] as const
     ).map((k) => el('li', {}, [t(lang, k) as string]));
 
-    const cards = el('div', { class: 'flex flex-col gap-4' }, [
+    const cards = el('div', { class: 'grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 items-stretch' }, [
       el('article', { class: 'km-card km-info-card' }, [
-        el('div', { class: 'km-info-icon-col' }, [createLogoImg(48)]),
+        el('div', { class: 'km-info-icon-col' }, [createLogoImg(44)]),
         el('div', { class: 'flex flex-col gap-2' }, [
-          el('h2', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'aboutWhyTitle')]),
+          el('h3', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'aboutWhyTitle')]),
           el('ul', { class: 'list-disc pl-5 space-y-1.5 text-sm sm:text-base', style: 'color: var(--text-secondary);' }, whyBullets),
           el('p', { class: 'text-sm mt-1', style: 'color: var(--text-secondary);' }, [
             t(lang, 'aboutServingNote'),
@@ -3350,9 +3362,9 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         ]),
       ]),
       el('article', { class: 'km-card km-info-card' }, [
-        el('div', { class: 'km-info-icon-col' }, [iconDocumentSeal(46)]),
+        el('div', { class: 'km-info-icon-col' }, [iconDocumentSeal(42)]),
         el('div', { class: 'flex flex-col gap-2.5' }, [
-          el('h2', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'aboutLegalTitle')]),
+          el('h3', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'aboutLegalTitle')]),
           el('ul', { class: 'list-disc pl-5 space-y-2 text-sm sm:text-base' }, [
             el('li', {}, [
               el('a', { href: '#/terms', class: 'underline underline-offset-4 font-medium', style: 'color: var(--text-primary);' }, [
@@ -3370,9 +3382,55 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       ]),
     ]);
 
-    container.appendChild(headingWrap);
-    container.appendChild(cards);
-    main.appendChild(container);
+    return el(
+      'section',
+      { id: 'about-section', class: 'km-container km-scroll-section py-6 sm:py-8 fx-below-fold' },
+      [headingWrap, cards]
+    );
+  }
+
+  function setupLandingScrollSpy(): (() => void) | null {
+    const sections: Array<{ id: string; route: 'home' | 'about' | 'contact' }> = [
+      { id: 'home-section', route: 'home' },
+      { id: 'about-section', route: 'about' },
+      { id: 'contact-section', route: 'contact' },
+    ];
+    const nodes = sections
+      .map((s) => ({ route: s.route, el: document.getElementById(s.id) }))
+      .filter((item): item is { route: 'home' | 'about' | 'contact'; el: HTMLElement } => Boolean(item.el));
+    if (nodes.length === 0) return null;
+
+    let rafId = 0;
+    const updateActiveFromScroll = () => {
+      rafId = 0;
+      const scrollBottom = window.scrollY + window.innerHeight;
+      const docHeight = document.documentElement.scrollHeight;
+      if (scrollBottom >= docHeight - 60) {
+        setActiveNavRoute('contact');
+        return;
+      }
+      const anchorY = 160;
+      let current: 'home' | 'about' | 'contact' = 'home';
+      for (const item of nodes) {
+        const rect = item.el.getBoundingClientRect();
+        if (rect.top <= anchorY) {
+          current = item.route;
+        }
+      }
+      setActiveNavRoute(current);
+    };
+
+    const onScroll = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(updateActiveFromScroll);
+      }
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }
 
   function render(isRouteTransition = false): void {
@@ -3391,22 +3449,25 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
 
     document.documentElement.setAttribute('lang', state.lang);
 
+    const isLandingPage =
+      route.name === 'home' || route.name === 'about' || route.name === 'contact';
+    const wasLandingPage =
+      lastRenderedRoute === 'home' || lastRenderedRoute === 'about' || lastRenderedRoute === 'contact';
+
     const skip = el('a', { href: '#main-content', class: 'skip-link' }, [t(state.lang, 'skipToContent')]);
     const header = renderHeader(route.name);
     const banners = renderBanners();
-    const installSlot = el('div', { id: 'km-install-slot', class: 'km-container' });
     const main = el('main', {
       id: 'main-content',
       tabindex: '-1',
-      class: isRouteTransition && lastRenderedRoute !== route.name ? 'fx-route-enter' : '',
+      class:
+        isRouteTransition && !(isLandingPage && wasLandingPage) && lastRenderedRoute !== route.name
+          ? 'fx-route-enter'
+          : '',
     });
 
-    if (route.name === 'home') {
+    if (isLandingPage) {
       renderHome(main);
-    } else if (route.name === 'contact') {
-      renderContact(main);
-    } else if (route.name === 'about') {
-      renderAbout(main);
     } else if (route.name === 'book') {
       renderBookingForm(main, route.service);
     } else if (route.name === 'done') {
@@ -3419,9 +3480,9 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
 
     const footer = renderFooter();
 
-    // E12: Floating 3D WhatsApp button on Home & Confirmation ONLY (never on booking form or legal)
+    // E12: Floating WhatsApp button on Home & Confirmation ONLY (never on booking form or legal)
     let floatingWa: HTMLAnchorElement | null = null;
-    if (route.name === 'home' || route.name === 'done') {
+    if (isLandingPage || route.name === 'done') {
       const savedDone = route.name === 'done' ? loadLastBooking() : null;
       const waPrefill = savedDone
         ? t(state.lang, 'doneWhatsappPrefill', { id: savedDone.bookingId })
@@ -3432,6 +3493,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
           href: buildWhatsAppHref(waPrefill),
           target: '_blank',
           rel: 'noopener noreferrer',
+          referrerpolicy: 'no-referrer',
           class: 'fx-wa-float fx-observe-anim',
           'aria-label': t(state.lang, 'waFloatAria'),
         },
@@ -3439,24 +3501,36 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       );
     }
 
-    const nodesToMount: HTMLElement[] = [skip, header, banners, installSlot, main, footer];
+    const nodesToMount: HTMLElement[] = [skip, header, banners, main, footer];
     if (floatingWa) nodesToMount.push(floatingWa);
 
     root.replaceChildren(...nodesToMount);
-    renderInstallBanner();
     renderIosSheet();
     renderInstallGuideSheet();
     renderToast();
 
+    const shouldScrollLanding = isRouteTransition || !wasLandingPage;
     lastRenderedRoute = route.name;
 
-    // Move focus to the page heading on every route change
-    const pageHeading = document.getElementById('page-heading');
-    if (pageHeading && isRouteTransition) {
-      pageHeading.focus({ preventScroll: true });
-    }
-    if (isRouteTransition) {
-      window.scrollTo({ top: 0, behavior: 'auto' });
+    if (isLandingPage) {
+      activeRouteCleanup = setupLandingScrollSpy();
+      if (shouldScrollLanding) {
+        if (route.name === 'about' || route.name === 'contact') {
+          requestAnimationFrame(() => {
+            scrollToLandingSection(route.name, isRouteTransition ? 'smooth' : 'auto');
+          });
+        } else if (isRouteTransition) {
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        }
+      }
+    } else {
+      const pageHeading = document.getElementById('page-heading');
+      if (pageHeading && isRouteTransition) {
+        pageHeading.focus({ preventScroll: true });
+      }
+      if (isRouteTransition) {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
     }
 
     window.dispatchEvent(new CustomEvent('km:rendered', { detail: { route: route.name } }));

@@ -101,6 +101,10 @@ export async function compressPhotoFile(file: File): Promise<CompressedPhoto> {
   if (file.size > MAX_RAW_FILE_BYTES) {
     throw new Error('PHOTO_TOO_LARGE');
   }
+  const mimeLower = (file.type || '').toLowerCase();
+  if (mimeLower === 'image/svg+xml' || /\.svgz?$/i.test(file.name || '')) {
+    throw new Error('PHOTO_DECODE_FAILED');
+  }
 
   let decoded;
   try {
@@ -141,7 +145,12 @@ export async function compressPhotoFile(file: File): Promise<CompressedPhoto> {
 
     const base64 = await blobToBase64(chosenBlob);
     const previewUrl = URL.createObjectURL(chosenBlob);
-    const safeName = (file.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg';
+    const cleanedBase = (file.name || 'photo')
+      .replace(/\.[^.]+$/, '')
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 48);
+    const safeName = `${cleanedBase || 'photo'}.jpg`;
 
     return {
       id: typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : String(Date.now() + Math.random()),
