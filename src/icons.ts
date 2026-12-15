@@ -9,8 +9,9 @@
  * Public exports:
  *   - iconSun, iconMoon, iconWhatsApp, iconPhone, iconCheckCircle
  *   - iconAlertTriangle, iconArrowRight, iconCamera, iconCopy, iconClose
+ *   - iconMenu, iconHome, iconInfo, iconDownload, iconHeadset, iconMail, iconDocumentSeal
  *   - iconMapPin, iconLocate, iconExternalLink, iconRefresh, iconValidCheck
- *   - hero3dSceneSvg, serviceIllustrationSvg, claySpriteSvg, clayIconUse
+ *   - hero3dSceneSvg, serviceIllustrationSvg, serviceSimpleIconSvg, claySpriteSvg, clayIconUse
  */
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -158,6 +159,108 @@ export function iconClose(size = 18): SVGSVGElement {
   const svg = createSvg(size, size);
   addEl(svg, 'line', { x1: '18', y1: '6', x2: '6', y2: '18', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
   addEl(svg, 'line', { x1: '6', y1: '6', x2: '18', y2: '18', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
+  return svg;
+}
+
+export function iconMenu(size = 20): SVGSVGElement {
+  const svg = createSvg(size, size);
+  addEl(svg, 'line', { x1: '4', y1: '6', x2: '20', y2: '6', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round' });
+  addEl(svg, 'line', { x1: '4', y1: '12', x2: '20', y2: '12', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round' });
+  addEl(svg, 'line', { x1: '4', y1: '18', x2: '20', y2: '18', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round' });
+  return svg;
+}
+
+export function iconHome(size = 18): SVGSVGElement {
+  const svg = createSvg(size, size);
+  addEl(svg, 'path', {
+    d: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-9.5Z',
+    stroke: 'currentColor',
+    'stroke-width': '2',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+  });
+  return svg;
+}
+
+export function iconInfo(size = 18): SVGSVGElement {
+  const svg = createSvg(size, size);
+  addEl(svg, 'circle', { cx: '12', cy: '12', r: '9', stroke: 'currentColor', 'stroke-width': '2' });
+  addEl(svg, 'line', { x1: '12', y1: '11', x2: '12', y2: '16', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
+  addEl(svg, 'circle', { cx: '12', cy: '8', r: '1.1', fill: 'currentColor' });
+  return svg;
+}
+
+export function iconDownload(size = 18): SVGSVGElement {
+  const svg = createSvg(size, size);
+  addEl(svg, 'path', {
+    d: 'M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
+    stroke: 'currentColor',
+    'stroke-width': '2',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+  });
+  return svg;
+}
+
+export function iconHeadset(size = 44): SVGSVGElement {
+  const svg = createSvg(size, size, '0 0 48 48');
+  addEl(svg, 'path', {
+    d: 'M12 24a12 12 0 0 1 24 0',
+    stroke: 'currentColor',
+    'stroke-width': '3',
+    'stroke-linecap': 'round',
+  });
+  addEl(svg, 'circle', { cx: '24', cy: '23', r: '6', fill: 'currentColor', opacity: '0.9' });
+  addEl(svg, 'path', {
+    d: 'M13 40c0-5.5 4.9-9 11-9s11 3.5 11 9',
+    fill: 'currentColor',
+    opacity: '0.9',
+  });
+  addEl(svg, 'rect', { x: '9', y: '21', width: '4.5', height: '9', rx: '2.2', fill: 'currentColor' });
+  addEl(svg, 'rect', { x: '34.5', y: '21', width: '4.5', height: '9', rx: '2.2', fill: 'currentColor' });
+  addEl(svg, 'path', {
+    d: 'M36 28.5c0 3.2-2.5 5-6.5 5H27',
+    stroke: 'currentColor',
+    'stroke-width': '2.4',
+    'stroke-linecap': 'round',
+  });
+  return svg;
+}
+
+export function iconMail(size = 44): SVGSVGElement {
+  const svg = createSvg(size, size, '0 0 48 48');
+  addEl(svg, 'rect', {
+    x: '7',
+    y: '12',
+    width: '34',
+    height: '24',
+    rx: '4',
+    fill: 'currentColor',
+    opacity: '0.92',
+  });
+  addEl(svg, 'path', {
+    d: 'm9 15 15 11 15-11',
+    stroke: 'var(--bg-surface-solid)',
+    'stroke-width': '3',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+  });
+  return svg;
+}
+
+export function iconDocumentSeal(size = 44): SVGSVGElement {
+  const svg = createSvg(size, size, '0 0 48 48');
+  addEl(svg, 'path', {
+    d: 'M12 8h16l8 8v22a2 2 0 0 1-2 2H12a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2Z',
+    stroke: 'currentColor',
+    'stroke-width': '2.6',
+    'stroke-linejoin': 'round',
+  });
+  addEl(svg, 'path', { d: 'M28 8v8h8', stroke: 'currentColor', 'stroke-width': '2.4', 'stroke-linejoin': 'round' });
+  addEl(svg, 'line', { x1: '16', y1: '21', x2: '28', y2: '21', stroke: 'currentColor', 'stroke-width': '2.4', 'stroke-linecap': 'round' });
+  addEl(svg, 'line', { x1: '16', y1: '27', x2: '25', y2: '27', stroke: 'currentColor', 'stroke-width': '2.4', 'stroke-linecap': 'round' });
+  addEl(svg, 'circle', { cx: '32', cy: '33', r: '5.5', fill: 'currentColor' });
+  addEl(svg, 'path', { d: 'm29.5 38 1 5 2-1.5 2 1.5 1-5', fill: 'currentColor' });
   return svg;
 }
 
@@ -344,6 +447,121 @@ export function serviceIllustrationSvg(serviceId: 'plumbing' | 'electrical'): SV
     addEl(svg, 'circle', { cx: '332', cy: '146', r: '16', fill: `url(#orb-${serviceId})` });
     addEl(svg, 'circle', { cx: '240', cy: '54', r: '10', fill: '#EDC497', opacity: '0.9' });
   }
+  return svg;
+}
+
+/**
+ * Clean, immediately recognizable circular emblem icons for Plumbing & Electrical
+ * matching the simplified silhouette style requested by the client.
+ */
+export function serviceSimpleIconSvg(serviceId: 'plumbing' | 'electrical'): SVGSVGElement {
+  const svg = createSvg(120, 120, '0 0 120 120', true);
+  svg.setAttribute('class', 'km-service-simple-svg');
+  const defs = addEl(svg, 'defs', {});
+
+  addLinearGradient(defs, `km-svc-fill-${serviceId}`, '0%', '0%', '100%', '100%', [
+    ['0%', 'var(--svc-icon-top)'],
+    ['100%', 'var(--svc-icon-bottom)'],
+  ]);
+
+  // Soft warm circular badge backdrop
+  addEl(svg, 'circle', {
+    cx: '60',
+    cy: '60',
+    r: '54',
+    fill: 'var(--svc-badge-bg)',
+    stroke: 'var(--svc-badge-ring)',
+    'stroke-width': '1.5',
+  });
+
+  if (serviceId === 'plumbing') {
+    // Simple bold tap + single water droplet
+    // Top T-handle
+    addEl(svg, 'rect', {
+      x: '44',
+      y: '24',
+      width: '28',
+      height: '7',
+      rx: '3.5',
+      fill: `url(#km-svc-fill-${serviceId})`,
+    });
+    // Valve stem
+    addEl(svg, 'rect', {
+      x: '54.5',
+      y: '30',
+      width: '7',
+      height: '12',
+      rx: '2',
+      fill: `url(#km-svc-fill-${serviceId})`,
+    });
+    // Tap body + curved spout
+    addEl(svg, 'path', {
+      d: 'M78 42H50C38 42 30 49 30 60V65H42V60C42 55 45 53 51 53H78V62H90V47C90 44.2 87.8 42 85 42Z',
+      fill: `url(#km-svc-fill-${serviceId})`,
+    });
+    // Nozzle flange
+    addEl(svg, 'rect', {
+      x: '27',
+      y: '64',
+      width: '18',
+      height: '6',
+      rx: '3',
+      fill: `url(#km-svc-fill-${serviceId})`,
+    });
+    // Clean water droplet below nozzle
+    addEl(svg, 'path', {
+      d: 'M36 74C36 74 45 83.8 45 89.2A9 9 0 1 1 27 89.2C27 83.8 36 74 36 74Z',
+      fill: `url(#km-svc-fill-${serviceId})`,
+    });
+  } else {
+    // Simple bold 2-pin electric plug + lightning bolt
+    // Left & right prongs
+    addEl(svg, 'rect', {
+      x: '45',
+      y: '22',
+      width: '7',
+      height: '16',
+      rx: '3.5',
+      fill: `url(#km-svc-fill-${serviceId})`,
+    });
+    addEl(svg, 'rect', {
+      x: '68',
+      y: '22',
+      width: '7',
+      height: '16',
+      rx: '3.5',
+      fill: `url(#km-svc-fill-${serviceId})`,
+    });
+    // Plug collar rim
+    addEl(svg, 'rect', {
+      x: '34',
+      y: '36',
+      width: '52',
+      height: '9',
+      rx: '4.5',
+      fill: `url(#km-svc-fill-${serviceId})`,
+    });
+    // Plug body
+    addEl(svg, 'path', {
+      d: 'M38 44H82V58C82 70.5 72.5 80 60 80C47.5 80 38 70.5 38 58V44Z',
+      fill: `url(#km-svc-fill-${serviceId})`,
+    });
+    // Cord stem at bottom
+    addEl(svg, 'rect', {
+      x: '56',
+      y: '78',
+      width: '8',
+      height: '18',
+      rx: '4',
+      fill: `url(#km-svc-fill-${serviceId})`,
+    });
+    // Cutout lightning bolt inside plug body
+    addEl(svg, 'path', {
+      d: 'M62.5 49L51 63H59.5L56.5 75L69.5 60H61L62.5 49Z',
+      fill: 'var(--svc-badge-bg)',
+    });
+  }
+
   return svg;
 }
 

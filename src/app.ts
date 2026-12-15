@@ -28,15 +28,22 @@ import {
   iconCheckCircle,
   iconClose,
   iconCopy,
+  iconDocumentSeal,
+  iconDownload,
   iconExternalLink,
+  iconHeadset,
+  iconHome,
+  iconInfo,
   iconLocate,
+  iconMail,
   iconMapPin,
+  iconMenu,
   iconMoon,
   iconPhone,
   iconSun,
   iconValidCheck,
   iconWhatsApp,
-  serviceIllustrationSvg,
+  serviceSimpleIconSvg,
 } from './icons';
 import { initPicker, initServiceAreaMap, PickerResult, showFallback } from './map';
 import { CompressedPhoto, compressPhotoFile } from './photo';
@@ -89,6 +96,8 @@ interface AppState {
   deferredInstallPrompt: BeforeInstallPromptEvent | null;
   installDismissed: boolean;
   showIosSheet: boolean;
+  showInstallGuide: boolean;
+  mobileMenuOpen: boolean;
   waitingSw: ServiceWorker | null;
   isSubmitting: boolean;
   toastMessage: string;
@@ -288,6 +297,8 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     deferredInstallPrompt: null,
     installDismissed: wasInstallRecentlyDismissed(),
     showIosSheet: false,
+    showInstallGuide: false,
+    mobileMenuOpen: false,
     waitingSw: null,
     isSubmitting: false,
     toastMessage: '',
@@ -426,10 +437,19 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     }
   });
 
-  function parseRoute(): { name: 'home' } | { name: 'book'; service: ServiceDefinition } | { name: 'done' } | { name: 'privacy' } | { name: 'terms' } {
+  function parseRoute():
+    | { name: 'home' }
+    | { name: 'contact' }
+    | { name: 'about' }
+    | { name: 'book'; service: ServiceDefinition }
+    | { name: 'done' }
+    | { name: 'privacy' }
+    | { name: 'terms' } {
     const rawHash = window.location.hash || '#/';
     const clean = rawHash.replace(/^#/, '');
     if (clean === '' || clean === '/') return { name: 'home' };
+    if (clean === '/contact') return { name: 'contact' };
+    if (clean === '/about') return { name: 'about' };
     if (clean === '/done') return { name: 'done' };
     if (clean === '/privacy') return { name: 'privacy' };
     if (clean === '/terms') return { name: 'terms' };
@@ -442,6 +462,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
   }
 
   function navigate(hash: string): void {
+    state.mobileMenuOpen = false;
     if (window.location.hash === hash) {
       render();
       return;
@@ -449,13 +470,90 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     window.location.hash = hash;
   }
 
-  function renderHeader(): HTMLElement {
+  async function triggerInstallApp(): Promise<void> {
+    if (state.deferredInstallPrompt) {
+      await state.deferredInstallPrompt.prompt();
+      const choice = await state.deferredInstallPrompt.userChoice;
+      if (choice.outcome === 'accepted') {
+        state.deferredInstallPrompt = null;
+      }
+      render();
+      return;
+    }
+    if (isIosSafari()) {
+      state.showIosSheet = true;
+      renderIosSheet();
+      return;
+    }
+    state.showInstallGuide = true;
+    renderInstallGuideSheet();
+  }
+
+  function createHeaderWaveSvg(): SVGSVGElement {
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'km-header-wave');
+    svg.setAttribute('viewBox', '0 0 1440 24');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('aria-hidden', 'true');
+
+    const defs = document.createElementNS(SVG_NS, 'defs');
+    const grad = document.createElementNS(SVG_NS, 'linearGradient');
+    grad.setAttribute('id', 'km-wave-grad');
+    grad.setAttribute('x1', '0%');
+    grad.setAttribute('y1', '0%');
+    grad.setAttribute('x2', '100%');
+    grad.setAttribute('y2', '0%');
+
+    const stops: Array<[string, string]> =
+      state.theme === 'dark'
+        ? [
+            ['0%', '#170803'],
+            ['50%', '#2A1209'],
+            ['86%', '#4E2716'],
+            ['100%', '#7B4726'],
+          ]
+        : [
+            ['0%', '#220E06'],
+            ['45%', '#3C1D11'],
+            ['82%', '#613420'],
+            ['100%', '#9A633A'],
+          ];
+
+    for (const [offset, color] of stops) {
+      const stop = document.createElementNS(SVG_NS, 'stop');
+      stop.setAttribute('offset', offset);
+      stop.setAttribute('stop-color', color);
+      grad.appendChild(stop);
+    }
+    defs.appendChild(grad);
+    svg.appendChild(defs);
+
+    const fillPath = document.createElementNS(SVG_NS, 'path');
+    fillPath.setAttribute('d', 'M0,0 L1440,0 L1440,8 C1080,24 720,0 360,16 C180,23 70,15 0,10 Z');
+    fillPath.setAttribute('fill', 'url(#km-wave-grad)');
+    svg.appendChild(fillPath);
+
+    const rimPath = document.createElementNS(SVG_NS, 'path');
+    rimPath.setAttribute('d', 'M0,10 C70,15 180,23 360,16 C720,0 1080,24 1440,8');
+    rimPath.setAttribute('fill', 'none');
+    rimPath.setAttribute('stroke', '#EDC497');
+    rimPath.setAttribute('stroke-opacity', '0.42');
+    rimPath.setAttribute('stroke-width', '1.6');
+    svg.appendChild(rimPath);
+
+    return svg;
+  }
+
+  function renderHeader(currentRouteName: string): HTMLElement {
     const lang = state.lang;
+    const standalone = isStandaloneApp();
+
     const enBtn = el(
       'button',
       {
         type: 'button',
-        class: 'km-lang-btn',
+        class: 'km-header-lang-btn',
         'aria-pressed': lang === 'en' ? 'true' : 'false',
       },
       [t(lang, 'langEn')]
@@ -472,7 +570,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       'button',
       {
         type: 'button',
-        class: 'km-lang-btn',
+        class: 'km-header-lang-btn',
         'aria-pressed': lang === 'ta' ? 'true' : 'false',
       },
       [t(lang, 'langTa')]
@@ -487,7 +585,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
 
     const langGroup = el(
       'div',
-      { class: 'km-lang-group', role: 'group', 'aria-label': t(lang, 'langToggleLabel') },
+      { class: 'km-header-lang-group', role: 'group', 'aria-label': t(lang, 'langToggleLabel') },
       [enBtn, taBtn]
     );
 
@@ -495,10 +593,10 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       'button',
       {
         type: 'button',
-        class: 'km-icon-btn',
+        class: 'km-header-ctrl',
         'aria-label': state.theme === 'dark' ? t(lang, 'themeToggleToLight') : t(lang, 'themeToggleToDark'),
       },
-      [state.theme === 'dark' ? iconSun(20) : iconMoon(20)]
+      [state.theme === 'dark' ? iconSun(18) : iconMoon(18)]
     );
     themeBtn.addEventListener('click', () => {
       runWithViewTransition(() => {
@@ -508,29 +606,247 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       });
     });
 
-    const waBtn = el(
-      'a',
-      {
-        href: buildWhatsAppHref(),
-        target: '_blank',
-        rel: 'noopener noreferrer',
-        class: 'km-icon-btn',
-        'aria-label': t(lang, 'whatsappHeaderAria'),
-      },
-      [iconWhatsApp(20)]
+    const desktopInstallBtn = !standalone
+      ? (() => {
+          const btn = el(
+            'button',
+            { type: 'button', class: 'km-header-install' },
+            [iconDownload(16), el('span', {}, [t(lang, 'navInstallApp')])]
+          );
+          btn.addEventListener('click', () => {
+            void triggerInstallApp();
+          });
+          return btn;
+        })()
+      : null;
+
+    const mobileInstallBtn = !standalone
+      ? (() => {
+          const btn = el(
+            'button',
+            {
+              type: 'button',
+              class: 'km-header-install md:hidden',
+              style: 'min-height: 38px; padding: 5px 10px; font-size: 0.8rem;',
+              'aria-label': t(lang, 'navInstallApp'),
+            },
+            [iconDownload(15), el('span', {}, [t(lang, 'installButton')])]
+          );
+          btn.addEventListener('click', () => {
+            void triggerInstallApp();
+          });
+          return btn;
+        })()
+      : null;
+
+    const navItems: Array<{ route: 'home' | 'contact' | 'about'; href: string; label: string }> = [
+      { route: 'home', href: '#/', label: t(lang, 'navHome') },
+      { route: 'contact', href: '#/contact', label: t(lang, 'navContact') },
+      { route: 'about', href: '#/about', label: t(lang, 'navAbout') },
+    ];
+
+    const desktopNav = el(
+      'nav',
+      { class: 'km-nav', 'aria-label': 'Primary' },
+      navItems.map((item) =>
+        el(
+          'a',
+          {
+            href: item.href,
+            class: 'km-nav-link',
+            'aria-current': currentRouteName === item.route ? 'page' : undefined,
+          },
+          [item.label]
+        )
+      )
     );
 
+    const menuToggleBtn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'km-header-ctrl km-menu-toggle',
+        'aria-expanded': state.mobileMenuOpen ? 'true' : 'false',
+        'aria-controls': 'km-mobile-drawer',
+        'aria-label': state.mobileMenuOpen ? t(lang, 'navMenuCloseAria') : t(lang, 'navMenuOpenAria'),
+      },
+      [state.mobileMenuOpen ? iconClose(20) : iconMenu(20)]
+    );
+    menuToggleBtn.addEventListener('click', () => {
+      state.mobileMenuOpen = !state.mobileMenuOpen;
+      render();
+    });
+
     const brandLink = el('a', { href: '#/', class: 'km-brand' }, [
-      createLogoImg(36),
+      createLogoImg(32),
       el('span', { class: 'km-brand-name' }, [t(lang, 'appName')]),
     ]);
 
-    return el('header', { class: 'km-header' }, [
-      el('div', { class: 'km-container km-header-inner' }, [
-        brandLink,
-        el('div', { class: 'km-header-actions' }, [langGroup, themeBtn, waBtn]),
+    const headerChildren: HTMLElement[] = [
+      el('div', { class: 'km-header-surface' }, [
+        el('div', { class: 'km-container km-header-inner' }, [
+          brandLink,
+          desktopNav,
+          el('div', { class: 'km-header-actions' }, [
+            el('div', { class: 'km-header-desktop-tools' }, [langGroup, themeBtn, desktopInstallBtn]),
+            mobileInstallBtn,
+            menuToggleBtn,
+          ]),
+        ]),
       ]),
-    ]);
+    ];
+
+    const waveHost = el('div', { style: 'pointer-events: none; line-height: 0;' });
+    waveHost.appendChild(createHeaderWaveSvg());
+    headerChildren.push(waveHost);
+
+    if (state.mobileMenuOpen) {
+      const mNavLinks = navItems.map((item) => {
+        const iconNode =
+          item.route === 'home'
+            ? iconHome(18)
+            : item.route === 'contact'
+            ? iconPhone(18)
+            : iconInfo(18);
+        const link = el(
+          'a',
+          {
+            href: item.href,
+            class: 'km-mobile-nav-item',
+            'aria-current': currentRouteName === item.route ? 'page' : undefined,
+          },
+          [
+            el('span', { class: 'inline-flex items-center gap-3' }, [iconNode, el('span', {}, [item.label])]),
+            iconArrowRight(16),
+          ]
+        );
+        link.addEventListener('click', () => {
+          state.mobileMenuOpen = false;
+        });
+        return link;
+      });
+
+      const mEnBtn = el(
+        'button',
+        {
+          type: 'button',
+          class: 'km-lang-btn',
+          'aria-pressed': lang === 'en' ? 'true' : 'false',
+        },
+        [t(lang, 'langEn')]
+      );
+      mEnBtn.addEventListener('click', () => {
+        if (state.lang !== 'en') {
+          state.lang = 'en';
+          saveLang('en');
+          render();
+        }
+      });
+
+      const mTaBtn = el(
+        'button',
+        {
+          type: 'button',
+          class: 'km-lang-btn',
+          'aria-pressed': lang === 'ta' ? 'true' : 'false',
+        },
+        [t(lang, 'langTa')]
+      );
+      mTaBtn.addEventListener('click', () => {
+        if (state.lang !== 'ta') {
+          state.lang = 'ta';
+          saveLang('ta');
+          render();
+        }
+      });
+
+      const mThemeBtn = el(
+        'button',
+        {
+          type: 'button',
+          class: 'km-btn km-btn-secondary',
+          style: 'min-height: 44px; padding: 8px 12px; font-size: 0.9rem;',
+        },
+        [
+          state.theme === 'dark' ? iconSun(18) : iconMoon(18),
+          el('span', {}, [state.theme === 'dark' ? t(lang, 'navThemeLight') : t(lang, 'navThemeDark')]),
+        ]
+      );
+      mThemeBtn.addEventListener('click', () => {
+        runWithViewTransition(() => {
+          state.theme = state.theme === 'dark' ? 'light' : 'dark';
+          applyTheme(state.theme);
+          render();
+        });
+      });
+
+      const mInstallRow = !standalone
+        ? (() => {
+            const btn = el(
+              'button',
+              {
+                type: 'button',
+                class: 'km-btn km-btn-primary w-full',
+                style: 'min-height: 46px; padding: 10px 16px;',
+              },
+              [iconDownload(18), el('span', {}, [t(lang, 'navInstallApp')])]
+            );
+            btn.addEventListener('click', () => {
+              state.mobileMenuOpen = false;
+              void triggerInstallApp();
+            });
+            return btn;
+          })()
+        : null;
+
+      const drawer = el(
+        'div',
+        {
+          id: 'km-mobile-drawer',
+          class: 'km-mobile-drawer',
+          role: 'region',
+          'aria-label': t(lang, 'navMenuOpenAria'),
+        },
+        [
+          ...mNavLinks,
+          el('div', { class: 'km-mobile-drawer-divider' }),
+          el('div', { class: 'flex flex-wrap items-center justify-between gap-2' }, [
+            el('div', { class: 'km-lang-group', role: 'group', 'aria-label': t(lang, 'langToggleLabel') }, [
+              mEnBtn,
+              mTaBtn,
+            ]),
+            mThemeBtn,
+          ]),
+          mInstallRow,
+          el('div', { class: 'grid grid-cols-2 gap-2 pt-1' }, [
+            el(
+              'a',
+              {
+                href: buildCallHref(),
+                class: 'km-btn km-btn-secondary',
+                style: 'min-height: 44px; padding: 8px 10px; font-size: 0.9rem;',
+              },
+              [iconPhone(16), el('span', {}, [t(lang, 'callLabel')])]
+            ),
+            el(
+              'a',
+              {
+                href: buildWhatsAppHref(),
+                target: '_blank',
+                rel: 'noopener noreferrer',
+                class: 'km-btn km-btn-secondary',
+                style: 'min-height: 44px; padding: 8px 10px; font-size: 0.9rem;',
+              },
+              [iconWhatsApp(16), el('span', {}, [t(lang, 'whatsappLabel')])]
+            ),
+          ]),
+        ]
+      );
+
+      headerChildren.push(el('div', { class: 'km-mobile-drawer-wrap' }, [drawer]));
+    }
+
+    return el('header', { class: 'km-header' }, headerChildren);
   }
 
   function renderBanners(): HTMLElement {
@@ -737,6 +1053,92 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       if (e.target === backdrop) {
         state.showIosSheet = false;
         renderIosSheet();
+      }
+    });
+    document.body.appendChild(backdrop);
+    closeBtn.focus();
+  }
+
+  function renderInstallGuideSheet(): void {
+    const existing = document.getElementById('km-install-guide-root');
+    if (existing) existing.remove();
+    if (!state.showInstallGuide) return;
+
+    const lang = state.lang;
+    const inIframe = (() => {
+      try {
+        return window.self !== window.top;
+      } catch {
+        return true;
+      }
+    })();
+
+    const closeBtn = el(
+      'button',
+      { type: 'button', class: 'km-btn km-btn-secondary w-full' },
+      [t(lang, 'installGuideClose')]
+    );
+    closeBtn.addEventListener('click', () => {
+      state.showInstallGuide = false;
+      renderInstallGuideSheet();
+    });
+
+    const openTabLink = inIframe
+      ? el(
+          'a',
+          {
+            href: window.location.href,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            class: 'km-btn km-btn-primary w-full',
+          },
+          [iconExternalLink(18), el('span', {}, [t(lang, 'installGuideOpenTab')])]
+        )
+      : null;
+
+    const sheet = el(
+      'div',
+      {
+        class: 'km-sheet',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-labelledby': 'km-install-guide-title',
+      },
+      [
+        el('div', { class: 'flex items-center justify-between gap-3 mb-3' }, [
+          el('h2', { id: 'km-install-guide-title', class: 'text-lg font-semibold' }, [
+            t(lang, 'installGuideTitle'),
+          ]),
+          (() => {
+            const xBtn = el(
+              'button',
+              { type: 'button', class: 'km-icon-btn', 'aria-label': t(lang, 'installGuideClose') },
+              [iconClose(18)]
+            );
+            xBtn.addEventListener('click', () => {
+              state.showInstallGuide = false;
+              renderInstallGuideSheet();
+            });
+            return xBtn;
+          })(),
+        ]),
+        el('p', { class: 'text-sm mb-3', style: 'color: var(--text-secondary);' }, [
+          t(lang, 'installGuideDesc'),
+        ]),
+        el('p', { class: 'text-base mb-2' }, [t(lang, 'installGuideStep1')]),
+        el('p', { class: 'text-base mb-3' }, [t(lang, 'installGuideStep2')]),
+        inIframe
+          ? el('p', { class: 'km-soft-note mb-4 text-sm' }, [t(lang, 'installGuideIframeNote')])
+          : null,
+        el('div', { class: 'flex flex-col gap-2.5 mt-4' }, [openTabLink, closeBtn]),
+      ]
+    );
+
+    const backdrop = el('div', { id: 'km-install-guide-root', class: 'km-sheet-backdrop' }, [sheet]);
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) {
+        state.showInstallGuide = false;
+        renderInstallGuideSheet();
       }
     });
     document.body.appendChild(backdrop);
@@ -997,29 +1399,11 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
 
     // Services section (E2 3D service cards)
     const cardsGrid = el('div', { class: 'fx-cards-perspective grid grid-cols-1 md:grid-cols-2 gap-6 mt-5' });
-    SERVICES.forEach((svc, idx) => {
+    SERVICES.forEach((svc) => {
       const mediaBox = el('div', {
         class: 'w-full km-service-media',
-        style: 'aspect-ratio: 16 / 10;',
       });
-
-      const img = el('img', {
-        src: svc.image,
-        alt: svc.name[lang],
-        width: 480,
-        height: 300,
-        decoding: 'async',
-        class: 'w-full h-full object-cover block',
-        loading: idx === 0 ? 'eager' : 'lazy',
-      });
-      img.addEventListener(
-        'error',
-        () => {
-          mediaBox.replaceChildren(serviceIllustrationSvg(svc.id));
-        },
-        { once: true }
-      );
-      mediaBox.appendChild(img);
+      mediaBox.appendChild(serviceSimpleIconSvg(svc.id));
 
       const selectLink = el(
         'a',
@@ -2864,6 +3248,133 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     main.appendChild(container);
   }
 
+  function renderContact(main: HTMLElement): void {
+    const lang = state.lang;
+    const container = el('div', { class: 'km-container pt-8 pb-12 max-w-2xl' });
+
+    const headingWrap = el('div', { class: 'km-section-divider-title' }, [
+      el('h1', { id: 'page-heading', tabindex: '-1', class: 'text-2xl sm:text-3xl font-semibold' }, [
+        t(lang, 'contactTitle'),
+      ]),
+    ]);
+
+    const cards = el('div', { class: 'flex flex-col gap-4' }, [
+      el('article', { class: 'km-card km-info-card' }, [
+        el('div', { class: 'km-info-icon-col' }, [iconHeadset(46)]),
+        el('div', { class: 'flex flex-col gap-2' }, [
+          el('h2', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'contactSupportTitle')]),
+          el('p', { class: 'text-sm sm:text-base', style: 'color: var(--text-secondary);' }, [
+            t(lang, 'contactSupportDesc'),
+          ]),
+          el('div', { class: 'mt-1' }, [
+            el(
+              'a',
+              { href: buildCallHref(), class: 'km-btn km-btn-primary', style: 'min-height: 44px; padding: 9px 18px;' },
+              [iconPhone(17), el('span', {}, [t(lang, 'contactCallBtn')])]
+            ),
+          ]),
+        ]),
+      ]),
+      el('article', { class: 'km-card km-info-card' }, [
+        el('div', { class: 'km-info-icon-col' }, [iconMail(46)]),
+        el('div', { class: 'flex flex-col gap-2' }, [
+          el('h2', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'contactEmailTitle')]),
+          el('p', { class: 'text-sm sm:text-base', style: 'color: var(--text-secondary);' }, [
+            t(lang, 'contactEmailDesc'),
+          ]),
+          el('div', { class: 'mt-1' }, [
+            el(
+              'a',
+              {
+                href: `mailto:${CONFIG.SUPPORT_EMAIL}`,
+                class: 'km-btn km-btn-primary',
+                style: 'min-height: 44px; padding: 9px 18px;',
+              },
+              [el('span', {}, [t(lang, 'contactEmailBtn')])]
+            ),
+          ]),
+        ]),
+      ]),
+      el('article', { class: 'km-card km-info-card' }, [
+        el('div', { class: 'km-info-icon-col' }, [iconWhatsApp(42)]),
+        el('div', { class: 'flex flex-col gap-2' }, [
+          el('h2', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'contactWaTitle')]),
+          el('p', { class: 'text-sm sm:text-base', style: 'color: var(--text-secondary);' }, [
+            t(lang, 'contactWaDesc'),
+          ]),
+          el('div', { class: 'mt-1' }, [
+            el(
+              'a',
+              {
+                href: buildWhatsAppHref(),
+                target: '_blank',
+                rel: 'noopener noreferrer',
+                class: 'km-btn km-btn-primary',
+                style: 'min-height: 44px; padding: 9px 18px;',
+              },
+              [iconWhatsApp(17), el('span', {}, [t(lang, 'contactWaBtn')])]
+            ),
+          ]),
+        ]),
+      ]),
+    ]);
+
+    container.appendChild(headingWrap);
+    container.appendChild(cards);
+    main.appendChild(container);
+  }
+
+  function renderAbout(main: HTMLElement): void {
+    const lang = state.lang;
+    const container = el('div', { class: 'km-container pt-8 pb-12 max-w-2xl' });
+
+    const headingWrap = el('div', { class: 'km-section-divider-title' }, [
+      el('h1', { id: 'page-heading', tabindex: '-1', class: 'text-2xl sm:text-3xl font-semibold' }, [
+        t(lang, 'aboutTitle'),
+      ]),
+    ]);
+
+    const whyBullets = (
+      ['aboutWhy1', 'aboutWhy2', 'aboutWhy3', 'aboutWhy4'] as const
+    ).map((k) => el('li', {}, [t(lang, k) as string]));
+
+    const cards = el('div', { class: 'flex flex-col gap-4' }, [
+      el('article', { class: 'km-card km-info-card' }, [
+        el('div', { class: 'km-info-icon-col' }, [createLogoImg(48)]),
+        el('div', { class: 'flex flex-col gap-2' }, [
+          el('h2', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'aboutWhyTitle')]),
+          el('ul', { class: 'list-disc pl-5 space-y-1.5 text-sm sm:text-base', style: 'color: var(--text-secondary);' }, whyBullets),
+          el('p', { class: 'text-sm mt-1', style: 'color: var(--text-secondary);' }, [
+            t(lang, 'aboutServingNote'),
+          ]),
+        ]),
+      ]),
+      el('article', { class: 'km-card km-info-card' }, [
+        el('div', { class: 'km-info-icon-col' }, [iconDocumentSeal(46)]),
+        el('div', { class: 'flex flex-col gap-2.5' }, [
+          el('h2', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'aboutLegalTitle')]),
+          el('ul', { class: 'list-disc pl-5 space-y-2 text-sm sm:text-base' }, [
+            el('li', {}, [
+              el('a', { href: '#/terms', class: 'underline underline-offset-4 font-medium', style: 'color: var(--text-primary);' }, [
+                t(lang, 'footerTerms'),
+              ]),
+            ]),
+            el('li', {}, [
+              el('a', { href: '#/privacy', class: 'underline underline-offset-4 font-medium', style: 'color: var(--text-primary);' }, [
+                t(lang, 'footerPrivacy'),
+              ]),
+            ]),
+            el('li', { style: 'color: var(--text-secondary);' }, [t(lang, 'aboutPolicyBooking')]),
+          ]),
+        ]),
+      ]),
+    ]);
+
+    container.appendChild(headingWrap);
+    container.appendChild(cards);
+    main.appendChild(container);
+  }
+
   function render(isRouteTransition = false): void {
     if (activeRouteCleanup) {
       activeRouteCleanup();
@@ -2881,7 +3392,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     document.documentElement.setAttribute('lang', state.lang);
 
     const skip = el('a', { href: '#main-content', class: 'skip-link' }, [t(state.lang, 'skipToContent')]);
-    const header = renderHeader();
+    const header = renderHeader(route.name);
     const banners = renderBanners();
     const installSlot = el('div', { id: 'km-install-slot', class: 'km-container' });
     const main = el('main', {
@@ -2892,6 +3403,10 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
 
     if (route.name === 'home') {
       renderHome(main);
+    } else if (route.name === 'contact') {
+      renderContact(main);
+    } else if (route.name === 'about') {
+      renderAbout(main);
     } else if (route.name === 'book') {
       renderBookingForm(main, route.service);
     } else if (route.name === 'done') {
@@ -2930,21 +3445,41 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     root.replaceChildren(...nodesToMount);
     renderInstallBanner();
     renderIosSheet();
+    renderInstallGuideSheet();
     renderToast();
 
     lastRenderedRoute = route.name;
 
     // Move focus to the page heading on every route change
     const pageHeading = document.getElementById('page-heading');
-    if (pageHeading) {
+    if (pageHeading && isRouteTransition) {
       pageHeading.focus({ preventScroll: true });
     }
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    if (isRouteTransition) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
 
     window.dispatchEvent(new CustomEvent('km:rendered', { detail: { route: route.name } }));
   }
 
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.mobileMenuOpen) {
+      state.mobileMenuOpen = false;
+      render(false);
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!state.mobileMenuOpen) return;
+    const headerEl = root.querySelector('header.km-header');
+    if (headerEl && e.target instanceof Node && !headerEl.contains(e.target)) {
+      state.mobileMenuOpen = false;
+      render(false);
+    }
+  });
+
   window.addEventListener('hashchange', () => {
+    state.mobileMenuOpen = false;
     runWithViewTransition(() => render(true));
   });
   render(false);

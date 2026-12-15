@@ -50,6 +50,10 @@
     0 20px 42px -10px rgba(60, 29, 17, 0.18),
     0 4px 12px -2px rgba(178, 121, 76, 0.14),
     inset 0 1px 0 var(--glass-highlight);
+  --svc-badge-bg: #F6DFBE;
+  --svc-badge-ring: rgba(178, 121, 76, 0.35);
+  --svc-icon-top: #5C2E1B;
+  --svc-icon-bottom: #33160B;
 }
 
 html.dark,
@@ -91,6 +95,10 @@ html[data-theme="dark"] {
     0 22px 48px -10px rgba(0, 0, 0, 0.62),
     0 4px 16px -2px rgba(237, 196, 151, 0.12),
     inset 0 1px 0 rgba(237, 196, 151, 0.28);
+  --svc-badge-bg: rgba(97, 52, 32, 0.62);
+  --svc-badge-ring: rgba(237, 196, 151, 0.36);
+  --svc-icon-top: #FBEAD0;
+  --svc-icon-bottom: #D8A575;
 }
 
 *,
@@ -107,7 +115,7 @@ html {
 
 body {
   margin: 0;
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Tamil', 'Nirmala UI', Latha, sans-serif;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Tamil', 'Nirmala UI', Latha, sans-serif;
   font-size: 1.0625rem;
   line-height: 1.58;
   background-color: var(--bg-page);
@@ -191,37 +199,51 @@ html[lang="ta"] h3 {
   padding-inline: clamp(12px, 3.5vw, 20px);
 }
 
-/* Frosted Glass Sticky Header */
+/* Compact Gradient Wavy Sticky Navbar */
 .km-header {
   position: sticky;
   top: 0;
-  z-index: 40;
-  background-color: var(--bg-header);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  border-bottom: 1px solid var(--glass-border);
-  box-shadow: 0 4px 20px -6px rgba(34, 14, 6, 0.12);
+  z-index: 45;
+  background: transparent;
+  pointer-events: none;
+}
+
+.km-header-surface {
+  pointer-events: auto;
+  position: relative;
+  background: linear-gradient(110deg, #220E06 0%, #3C1D11 45%, #613420 82%, #9A633A 100%);
   padding-top: env(safe-area-inset-top, 0px);
   padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
-  transition: background-color 180ms ease, border-color 180ms ease;
+  box-shadow: 0 4px 18px -6px rgba(20, 7, 2, 0.36);
+}
+
+html.dark .km-header-surface,
+html[data-theme="dark"] .km-header-surface {
+  background: linear-gradient(110deg, #170803 0%, #2A1209 50%, #4E2716 86%, #7B4726 100%);
+}
+
+.km-header-wave {
+  display: block;
+  width: 100%;
+  height: 12px;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 8px rgba(34, 14, 6, 0.16));
 }
 
 .km-header-inner {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  min-height: 60px;
-  padding-block: 6px;
+  gap: 12px;
+  min-height: 54px;
+  padding-block: 5px;
 }
 
 .km-brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   text-decoration: none;
-  color: var(--text-primary);
   min-height: 44px;
   flex-shrink: 0;
   touch-action: manipulation;
@@ -236,11 +258,66 @@ html[lang="ta"] h3 {
 }
 
 .km-brand-name {
-  font-size: clamp(1.05rem, 3.8vw, 1.25rem);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--text-primary);
+  font-family: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: clamp(1.25rem, 3.8vw, 1.54rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
   white-space: nowrap;
+  background: linear-gradient(135deg, #FFF8EC 0%, #FBEAD0 28%, #EDC497 64%, #D8A575 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 2px rgba(20, 7, 2, 0.45));
+}
+
+/* Desktop primary nav links */
+.km-nav {
+  display: none;
+  align-items: center;
+  gap: 24px;
+}
+
+.km-nav-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding-inline: 2px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: rgba(251, 234, 208, 0.84);
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: color 160ms ease;
+}
+
+.km-nav-link:hover {
+  color: #FFF8EC;
+}
+
+.km-nav-link[aria-current="page"] {
+  color: #EDC497;
+}
+
+.km-nav-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 5px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #FBEAD0, #EDC497);
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.km-nav-link:hover::after,
+.km-nav-link[aria-current="page"]::after {
+  transform: scaleX(1);
 }
 
 .km-header-actions {
@@ -248,6 +325,195 @@ html[lang="ta"] h3 {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+
+.km-header-desktop-tools {
+  display: none;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Controls styled cleanly over the dark gradient wavy navbar */
+.km-header-ctrl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background-color: rgba(251, 234, 208, 0.12);
+  color: #FBEAD0;
+  border: 1px solid rgba(237, 196, 151, 0.28);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.km-header-ctrl:hover {
+  background-color: rgba(251, 234, 208, 0.20);
+  border-color: rgba(237, 196, 151, 0.55);
+}
+
+.km-header-ctrl:active {
+  transform: scale(0.96);
+}
+
+.km-header-install {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #FBEAD0 0%, #EDC497 100%);
+  color: #220E06;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 3px 10px -2px rgba(0, 0, 0, 0.32);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease;
+}
+
+.km-header-install:hover {
+  filter: brightness(1.04);
+  transform: translateY(-1px);
+}
+
+.km-header-install:active {
+  transform: scale(0.97);
+}
+
+.km-header-lang-group {
+  display: inline-flex;
+  align-items: center;
+  background-color: rgba(251, 234, 208, 0.12);
+  border: 1px solid rgba(237, 196, 151, 0.28);
+  border-radius: 12px;
+  padding: 2px;
+}
+
+.km-header-lang-btn {
+  min-height: 36px;
+  padding: 4px 9px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: rgba(251, 234, 208, 0.82);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.km-header-lang-btn[aria-pressed="true"] {
+  background-color: #EDC497;
+  color: #220E06;
+}
+
+.km-menu-toggle {
+  display: inline-flex;
+}
+
+@media (min-width: 768px) {
+  .km-nav {
+    display: flex;
+  }
+  .km-header-desktop-tools {
+    display: flex;
+  }
+  .km-menu-toggle {
+    display: none;
+  }
+}
+
+/* Collapsible mobile navbar window */
+.km-mobile-drawer-wrap {
+  pointer-events: auto;
+  position: relative;
+  z-index: 44;
+  max-width: 1020px;
+  margin-inline: auto;
+  padding-inline: clamp(12px, 3.5vw, 24px);
+}
+
+.km-mobile-drawer {
+  margin-top: 6px;
+  padding: 14px;
+  border-radius: 20px;
+  background-color: var(--bg-surface);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-card-hover);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transform-origin: top center;
+  animation: km-drawer-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes km-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.km-mobile-nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  color: var(--text-primary);
+  text-decoration: none;
+  font-size: 1rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.km-mobile-nav-item:hover {
+  background-color: var(--bg-surface-subtle);
+}
+
+.km-mobile-nav-item[aria-current="page"] {
+  background-color: var(--bg-surface-subtle);
+  border-color: var(--focus-ring);
+}
+
+.km-mobile-drawer-divider {
+  height: 1px;
+  background-color: var(--border-color);
+  margin-block: 4px;
+}
+
+@media (min-width: 768px) {
+  .km-mobile-drawer-wrap {
+    display: none;
+  }
 }
 
 /* Tactile 3D Buttons & Tap Targets (>=48px minimum) */
@@ -486,17 +752,77 @@ html[lang="ta"] h3 {
   transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Media zoom on service card hover */
+/* Simplified, immediately recognizable service icon showcase */
 .km-service-media {
   position: relative;
   overflow: hidden;
   border-radius: 22px 22px 0 0;
-  background-color: #3C1D11;
+  background: linear-gradient(180deg, var(--bg-surface-subtle) 0%, transparent 100%);
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+
+.km-service-simple-svg {
+  width: clamp(92px, 18vw, 116px);
+  height: clamp(92px, 18vw, 116px);
+  display: block;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .km-service-media img,
 .km-service-media svg {
   transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Contact & About Page Sections */
+.km-section-divider-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.km-section-divider-title::before,
+.km-section-divider-title::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background-color: var(--border-color);
+}
+
+.km-info-card {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+}
+
+.km-info-icon-col {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-right: 16px;
+  border-right: 1px solid var(--border-color);
+  color: var(--text-primary);
+  align-self: stretch;
+}
+
+@media (max-width: 419px) {
+  .km-info-card {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .km-info-icon-col {
+    border-right: none;
+    border-bottom: 1px solid var(--border-color);
+    padding-right: 0;
+    padding-bottom: 12px;
+    justify-content: flex-start;
+  }
 }
 
 /* Form Controls (large, mobile-friendly, >= 16px to prevent iOS zoom) */
@@ -1003,6 +1329,7 @@ a {
 
 /* Typography helpers */
 h1, h2, h3 {
+  font-family: 'Outfit', 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', 'Noto Sans Tamil', sans-serif;
   font-weight: 700;
   color: var(--text-primary);
   text-wrap: balance;

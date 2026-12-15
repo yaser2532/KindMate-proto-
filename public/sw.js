@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kindmate-v3';
+const CACHE_NAME = 'kindmate-v4';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -9,6 +9,10 @@ const CORE_ASSETS = [
   './fx.js',
   './manifest.webmanifest',
   './icons/icon.svg',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+  './icons/apple-touch-icon.png',
   './assets/logo.svg',
   './assets/hero-poster.svg',
   './assets/explainer-poster.svg',

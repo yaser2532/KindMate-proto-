@@ -27,6 +27,17 @@ export const EN_STRINGS = {
   whatsappLabel: 'WhatsApp',
   callLabel: 'Call',
 
+  // Navigation & Install App
+  navHome: 'Home',
+  navContact: 'Contact',
+  navAbout: 'About',
+  navMenuOpenAria: 'Open navigation menu',
+  navMenuCloseAria: 'Close navigation menu',
+  navInstallApp: 'Install App',
+  navThemeLight: 'Light mode',
+  navThemeDark: 'Dark mode',
+  navQuickSupport: 'Quick support',
+
   offlineBanner: 'You are offline. You can browse, but you need internet to book.',
   updateBannerText: 'A new version of KindMate is ready.',
   updateBannerAction: 'Update available',
@@ -44,6 +55,13 @@ export const EN_STRINGS = {
   iosSheetStep1: '1. Tap the Share button in Safari at the bottom of your screen.',
   iosSheetStep2: '2. Scroll down and tap "Add to Home Screen".',
   iosSheetClose: 'Got it',
+  installGuideTitle: 'Use KindMate as an App',
+  installGuideDesc: 'Install KindMate directly on your phone or computer for fast, one-tap service requests — no account needed.',
+  installGuideStep1: '1. Open your browser menu (⋮ or Share) or click the install icon in the address bar.',
+  installGuideStep2: '2. Choose "Install KindMate" or "Add to Home screen".',
+  installGuideIframeNote: 'If you are viewing inside an embedded preview, open the site in a browser tab first to install.',
+  installGuideOpenTab: 'Open in browser tab',
+  installGuideClose: 'Close',
 
   // Home
   heroHeadline: 'Reliable Help for Your Home.',
@@ -247,6 +265,29 @@ export const EN_STRINGS = {
   doneWhatsappPrefill: 'Hello KindMate Team, I have submitted a service booking request. My booking reference is {id}. I would like assistance with my booking.',
   doneBookAnotherBtn: 'Book another service',
 
+  // Contact Us (#/contact)
+  contactTitle: 'Contact Us',
+  contactSupportTitle: 'Customer Support',
+  contactSupportDesc: 'Have a question or need assistance? Our team is just a call away.',
+  contactCallBtn: 'Call Us',
+  contactEmailTitle: 'Email Us',
+  contactEmailDesc: "Drop us an email and we'll get back to you.",
+  contactEmailBtn: 'Send Email',
+  contactWaTitle: 'Chat on WhatsApp',
+  contactWaDesc: 'Get quick support via WhatsApp.',
+  contactWaBtn: 'Chat Now',
+
+  // About Us (#/about)
+  aboutTitle: 'About Us',
+  aboutWhyTitle: 'Why KindMate',
+  aboutWhy1: 'Easy service booking',
+  aboutWhy2: 'Convenient customer support',
+  aboutWhy3: 'Reliable service experience',
+  aboutWhy4: 'Simple and transparent process',
+  aboutServingNote: 'Serving households across Vaniyambadi with plumbing and electrical support — no account or online payment required.',
+  aboutLegalTitle: 'Legal & Information',
+  aboutPolicyBooking: 'Booking & Cancellation Policy — Call or WhatsApp anytime with your booking ID to reschedule or cancel.',
+
   // Legal pages
   draftBanner: 'DRAFT — To be reviewed by a lawyer before launch.',
   backHome: 'Back to Home',
@@ -329,6 +370,17 @@ export const TA_STRINGS: { [K in keyof typeof EN_STRINGS]: typeof EN_STRINGS[K] 
   whatsappLabel: 'WhatsApp',
   callLabel: 'அழைக்கவும்',
 
+  // Navigation & Install App
+  navHome: 'முகப்பு',
+  navContact: 'தொடர்பு',
+  navAbout: 'எங்களைப் பற்றி',
+  navMenuOpenAria: 'வழிசெலுத்தல் மெனுவைத் திறக்கவும்',
+  navMenuCloseAria: 'வழிசெலுத்தல் மெனுவை மூடவும்',
+  navInstallApp: 'செயலி நிறுவுக',
+  navThemeLight: 'வெளிச்ச தோற்றம்',
+  navThemeDark: 'இருள் தோற்றம்',
+  navQuickSupport: 'விரைவு உதவி',
+
   offlineBanner: 'இப்போது இணையம் இல்லை. பக்கங்களைப் பார்க்கலாம், ஆனால் booking செய்ய இணையம் தேவை.',
   updateBannerText: 'KindMate செயலியின் புதிய பதிப்பு தயாராக உள்ளது.',
   updateBannerAction: 'புதுப்பிக்கவும்',
@@ -347,6 +399,13 @@ export const TA_STRINGS: { [K in keyof typeof EN_STRINGS]: typeof EN_STRINGS[K] 
   iosSheetStep1: '1. Safari கீழே உள்ள Share பொத்தானைத் தட்டவும்.',
   iosSheetStep2: '2. கீழே சென்று "Add to Home Screen" என்பதைத் தேர்ந்தெடுக்கவும்.',
   iosSheetClose: 'சரி',
+  installGuideTitle: 'KindMate-ஐ செயலியாகப் பயன்படுத்துக',
+  installGuideDesc: 'கணக்கு உருவாக்காமலேயே விரைவாக சேவை பதிவு செய்ய KindMate-ஐ உங்கள் போன் அல்லது கணினியில் நிறுவவும்.',
+  installGuideStep1: '1. பிரவுசர் மெனுவை (⋮ அல்லது Share) திறக்கவும் அல்லது முகவரிப் பட்டியில் உள்ள நிறுவு (Install) குறியீட்டைத் தட்டவும்.',
+  installGuideStep2: '2. "Install KindMate" அல்லது "Add to Home screen" என்பதைத் தேர்ந்தெடுக்கவும்.',
+  installGuideIframeNote: 'நீங்கள் முன்னோட்டச் சாளரத்தில் இருந்தால், முதலில் புதிய பிரவுசர் தாவலில் திறந்து நிறுவவும்.',
+  installGuideOpenTab: 'பிரவுசர் தாவலில் திற',
+  installGuideClose: 'மூடு',
 
   // Home
   heroHeadline: 'உங்கள் வீட்டு வேலைகளுக்கு நம்பகமான உதவி.',
@@ -555,6 +614,29 @@ export const TA_STRINGS: { [K in keyof typeof EN_STRINGS]: typeof EN_STRINGS[K] 
   doneWhatsappBtn: 'WHATSAPP-ல் தொடர்பு கொள்ளவும்',
   doneWhatsappPrefill: 'வணக்கம் KindMate குழு, நான் ஒரு சேவை booking கோரிக்கை அனுப்பியுள்ளேன். எனது booking எண் {id}. இதைப் பற்றி பேச விரும்புகிறேன்.',
   doneBookAnotherBtn: 'மற்றொரு சேவை பதிவு செய்யவும்',
+
+  // Contact Us (#/contact)
+  contactTitle: 'தொடர்பு கொள்ள',
+  contactSupportTitle: 'வாடிக்கையாளர் உதவி',
+  contactSupportDesc: 'ஏதேனும் கேள்வி உள்ளதா அல்லது உதவி தேவையா? எங்கள் குழு உடனே பேசத் தயாராக உள்ளது.',
+  contactCallBtn: 'அழைக்கவும்',
+  contactEmailTitle: 'மின்னஞ்சல் அனுப்புக',
+  contactEmailDesc: 'எங்களுக்கு மின்னஞ்சல் அனுப்புங்கள், விரைவில் பதிலளிப்போம்.',
+  contactEmailBtn: 'மின்னஞ்சல்',
+  contactWaTitle: 'WhatsApp-ல் பேசவும்',
+  contactWaDesc: 'WhatsApp வழியாக உடனடி உதவி பெறுங்கள்.',
+  contactWaBtn: 'இப்போது பேசவும்',
+
+  // About Us (#/about)
+  aboutTitle: 'எங்களைப் பற்றி',
+  aboutWhyTitle: 'ஏன் KindMate?',
+  aboutWhy1: 'எளிதான சேவை பதிவு',
+  aboutWhy2: 'வசதியான வாடிக்கையாளர் உதவி',
+  aboutWhy3: 'நம்பகமான சேவை அனுபவம்',
+  aboutWhy4: 'எளிய மற்றும் வெளிப்படையான நடைமுறை',
+  aboutServingNote: 'கணக்கு உருவாக்கமோ ஆன்லைன் கட்டணமோ இல்லாமல் வாணியம்பாடி இல்லங்களுக்கு பிளம்பிங் மற்றும் எலக்ட்ரிக்கல் சேவை.',
+  aboutLegalTitle: 'சட்ட மற்றும் தகவல் விவரங்கள்',
+  aboutPolicyBooking: 'பதிவு மற்றும் ரத்து கொள்கை — நேரத்தை மாற்ற அல்லது ரத்து செய்ய உங்கள் booking எண்ணுடன் அழைக்கவும் அல்லது WhatsApp செய்யவும்.',
 
   // Legal pages
   draftBanner: 'வரைவு (DRAFT) — வெளியீட்டிற்கு முன் வழக்கறிஞரால் சரிபார்க்கப்பட வேண்டும்.',
