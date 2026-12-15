@@ -252,54 +252,43 @@ html[lang="ta"] h3 {
   pointer-events: none;
 }
 
-.km-header-surface {
+.km-header-wrap {
   pointer-events: auto;
   position: relative;
-  background: linear-gradient(
-    90deg,
-    #F5E6D3 0%,
-    #ECD7BE 34%,
-    #E2C6A5 68%,
-    #D7B48E 100%
-  );
   padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: clamp(18px, 2.2vw, 24px);
   padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
 }
 
-html.dark .km-header-surface,
-html[data-theme="dark"] .km-header-surface {
-  background: linear-gradient(
-    90deg,
-    #3D2418 0%,
-    #341E13 38%,
-    #2B180F 72%,
-    #23120B 100%
-  );
-}
-
-.km-header-wave {
-  display: block;
+.km-header-bg-svg {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: clamp(20px, 2.5vw, 28px);
-  margin-top: -1px;
+  height: 100%;
+  display: block;
+  z-index: 0;
   pointer-events: none;
-  filter: drop-shadow(0 2px 5px rgba(181, 118, 28, 0.18));
+  filter: drop-shadow(0 3px 7px rgba(176, 114, 24, 0.16));
 }
 
 .km-header-inner {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-height: 44px;
-  padding-block: 2px;
+  min-height: 46px;
+  padding-top: 4px;
+  padding-bottom: 2px;
 }
 
 @media (min-width: 768px) {
   .km-header-inner {
-    min-height: 48px;
+    min-height: 50px;
     gap: 14px;
-    padding-block: 2px;
+    padding-top: 4px;
+    padding-bottom: 2px;
   }
 }
 

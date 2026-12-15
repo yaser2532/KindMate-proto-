@@ -139,9 +139,7 @@ function getInitialTheme(): 'light' | 'dark' {
   if (attr === 'dark' || attr === 'light') return attr;
   const saved = safeLocalGet(THEME_KEY);
   if (saved === 'dark' || saved === 'light') return saved;
-  return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
-    ? 'dark'
-    : 'light';
+  return 'light';
 }
 
 function applyTheme(theme: 'light' | 'dark'): void {
@@ -540,11 +538,11 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     renderInstallGuideSheet();
   }
 
-  function createHeaderWaveSvg(): SVGSVGElement {
+  function createHeaderBgSvg(): SVGSVGElement {
     const SVG_NS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(SVG_NS, 'svg');
-    svg.setAttribute('class', 'km-header-wave');
-    svg.setAttribute('viewBox', '0 0 1440 50');
+    svg.setAttribute('class', 'km-header-bg-svg');
+    svg.setAttribute('viewBox', '0 0 1440 100');
     svg.setAttribute('preserveAspectRatio', 'none');
     svg.setAttribute('aria-hidden', 'true');
 
@@ -559,29 +557,33 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       }
     };
 
-    const waveFillGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    waveFillGrad.setAttribute('id', 'km-wave-grad');
-    waveFillGrad.setAttribute('x1', '0%');
-    waveFillGrad.setAttribute('y1', '0%');
-    waveFillGrad.setAttribute('x2', '100%');
-    waveFillGrad.setAttribute('y2', '0%');
+    const navFillGrad = document.createElementNS(SVG_NS, 'linearGradient');
+    navFillGrad.setAttribute('id', 'km-nav-bg-grad');
+    navFillGrad.setAttribute('x1', '0%');
+    navFillGrad.setAttribute('y1', '0%');
+    navFillGrad.setAttribute('x2', '100%');
+    navFillGrad.setAttribute('y2', '0%');
     addStops(
-      waveFillGrad,
+      navFillGrad,
       state.theme === 'dark'
         ? [
-            ['0%', '#3D2418'],
-            ['38%', '#341E13'],
-            ['72%', '#2B180F'],
-            ['100%', '#23120B'],
+            ['0%', '#3C2418'],
+            ['20%', '#372015'],
+            ['42%', '#311C12'],
+            ['64%', '#2B180F'],
+            ['84%', '#26140C'],
+            ['100%', '#21110A'],
           ]
         : [
-            ['0%', '#F5E6D3'],
-            ['34%', '#ECD7BE'],
-            ['68%', '#E2C6A5'],
-            ['100%', '#D7B48E'],
+            ['0%', '#F7EBDC'],
+            ['20%', '#F3E3CE'],
+            ['42%', '#EDD9C0'],
+            ['64%', '#E6CEB1'],
+            ['84%', '#DFC3A2'],
+            ['100%', '#D8B994'],
           ]
     );
-    defs.appendChild(waveFillGrad);
+    defs.appendChild(navFillGrad);
 
     const goldBorderGrad = document.createElementNS(SVG_NS, 'linearGradient');
     goldBorderGrad.setAttribute('id', 'km-wave-gold-border');
@@ -590,26 +592,39 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     goldBorderGrad.setAttribute('x2', '100%');
     goldBorderGrad.setAttribute('y2', '0%');
     addStops(goldBorderGrad, [
-      ['0%', '#C98A24'],
-      ['28%', '#E9B949'],
-      ['55%', '#F6D775'],
-      ['80%', '#DDA132'],
-      ['100%', '#C68621'],
+      ['0%', '#D4962A'],
+      ['18%', '#E8B84B'],
+      ['36%', '#F7DC7E'],
+      ['52%', '#FCE89C'],
+      ['68%', '#EAC054'],
+      ['85%', '#D89D30'],
+      ['100%', '#C88922'],
     ]);
     defs.appendChild(goldBorderGrad);
 
     svg.appendChild(defs);
 
+    // Single seamless wavy navbar shape from y=0 down to the bottom curve (eliminates any straight seam line)
     const fillPath = document.createElementNS(SVG_NS, 'path');
-    fillPath.setAttribute('d', 'M0,0 L1440,0 L1440,17 C980,-10 420,63 0,21 Z');
-    fillPath.setAttribute('fill', 'url(#km-wave-grad)');
+    fillPath.setAttribute('d', 'M0,0 L1440,0 L1440,78 C980,58 380,102 0,76 Z');
+    fillPath.setAttribute('fill', 'url(#km-nav-bg-grad)');
     svg.appendChild(fillPath);
 
-    // Tapered golden ribbon border: ~3px at straight ends, visibly thinner (~1.5px) dipping through the curves
+    // Subtle soft golden sheen underneath the border
+    const goldHaloPath = document.createElementNS(SVG_NS, 'path');
+    goldHaloPath.setAttribute(
+      'd',
+      'M0,78 C380,104 980,60 1440,80 L1440,85 C980,62 380,106 0,83 Z'
+    );
+    goldHaloPath.setAttribute('fill', '#C98924');
+    goldHaloPath.setAttribute('opacity', '0.22');
+    svg.appendChild(goldHaloPath);
+
+    // Smoothly tapered golden bottom border: defined at edges, sleek & thinned through the wave curves
     const goldBorderPath = document.createElementNS(SVG_NS, 'path');
     goldBorderPath.setAttribute(
       'd',
-      'M0,21 C420,63 980,-10 1440,17 L1440,22.5 C980,-8.5 420,64.5 0,26.5 Z'
+      'M0,76 C380,102 980,58 1440,78 L1440,82.6 C980,60.2 380,104.2 0,80.6 Z'
     );
     goldBorderPath.setAttribute('fill', 'url(#km-wave-gold-border)');
     svg.appendChild(goldBorderPath);
@@ -775,7 +790,8 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     brandLink.addEventListener('click', (ev) => handleSectionNavClick(ev, 'home', '#/'));
 
     const headerChildren: HTMLElement[] = [
-      el('div', { class: 'km-header-surface' }, [
+      el('div', { class: 'km-header-wrap' }, [
+        createHeaderBgSvg(),
         el('div', { class: 'km-container km-header-inner' }, [
           brandLink,
           desktopNav,
@@ -787,10 +803,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         ]),
       ]),
     ];
-
-    const waveHost = el('div', { style: 'pointer-events: none; line-height: 0;' });
-    waveHost.appendChild(createHeaderWaveSvg());
-    headerChildren.push(waveHost);
 
     if (state.mobileMenuOpen) {
       const mNavLinks = navItems.map((item) => {

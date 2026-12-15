@@ -9,11 +9,7 @@
   } catch (e) {}
 
   if (theme !== 'light' && theme !== 'dark') {
-    theme =
-      window.matchMedia &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches
-        ? 'dark'
-        : 'light';
+    theme = 'light';
   }
 
   root.setAttribute('data-theme', theme);

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kindmate-v10';
+const CACHE_NAME = 'kindmate-v11';
 const CORE_ASSETS = [
   './',
   './index.html',
