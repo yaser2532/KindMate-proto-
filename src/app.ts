@@ -1,11 +1,12 @@
 /**
- * Primary SPA router, views, and booking workflow (`src/app.ts`).
+ * Primary SPA router, fixed full-screen module shell, and booking wizard (`src/app.ts`).
  *
  * Purpose:
- *   Mounts the KindMate hash-routed application (`#/`, `#/book/:service`,
- *   `#/done`, `#/privacy`, `#/terms`), manages theme, language, PWA install/SW
- *   banners, global error boundary, formal booking form state machine, and
- *   both the Home service-area map and Booking Form interactive location picker.
+ *   Mounts the KindMate 3-module app shell (HOME, CONTACT, ABOUT) with a detached
+ *   floating bottom pill navbar, manages theme, language, PWA install/SW banners,
+ *   global error boundary, 5-step booking wizard overlay, Service Area map modal,
+ *   Legal & Information modal (Terms, Privacy, Refund & Cancellation), and live
+ *   interactive Google Maps location picker.
  *
  * Public exports:
  *   - startApp
@@ -19,13 +20,12 @@ import {
 import { CONFIG, warnPlaceholderConfig } from './config';
 import { formatDisplayDate, getSavedLang, Lang, saveLang, t, TranslationDict } from './i18n';
 import {
-  clayIconUse,
-  claySpriteSvg,
-  hero3dSceneSvg,
   iconAlertTriangle,
+  iconArrowLeft,
   iconArrowRight,
   iconCamera,
   iconCheckCircle,
+  iconChevronRight,
   iconClose,
   iconCopy,
   iconDocumentSeal,
@@ -41,6 +41,7 @@ import {
   iconMoon,
   iconPhone,
   iconSun,
+  iconTarget,
   iconValidCheck,
   iconWhatsApp,
   serviceSimpleIconSvg,
@@ -74,10 +75,14 @@ import {
 const DRAFT_KEY = 'km_booking_draft';
 const LAST_BOOKING_KEY = 'km_last_booking';
 const THEME_KEY = 'km_theme';
+const ACTIVE_SECTION_KEY = 'km_active_section';
 const DRAFT_TTL_MS = 30 * 60 * 1000; // Auto-expire saved PII drafts after 30 minutes
 const LAST_BOOKING_TTL_MS = 24 * 60 * 60 * 1000; // Reference ID only (zero PII)
 
 type BookingFormState = 'idle' | 'editing' | 'submitting' | 'success' | 'error';
+type MainSection = 'home' | 'contact' | 'about';
+type AboutTab = 'aboutMission' | 'whyLegal';
+type LegalDocType = 'terms' | 'privacy' | 'refund';
 
 interface SavedBooking {
   bookingId: string;
@@ -94,11 +99,15 @@ interface BeforeInstallPromptEvent extends Event {
 interface AppState {
   lang: Lang;
   theme: 'light' | 'dark';
+  activeSection: MainSection;
+  aboutTab: AboutTab;
+  activeLegalModal: LegalDocType | null;
+  showMapModal: boolean;
+  showSidebar: boolean;
   isOnline: boolean;
   deferredInstallPrompt: BeforeInstallPromptEvent | null;
   showIosSheet: boolean;
   showInstallGuide: boolean;
-  mobileMenuOpen: boolean;
   waitingSw: ServiceWorker | null;
   isSubmitting: boolean;
   toastMessage: string;
@@ -152,8 +161,18 @@ function applyTheme(theme: 'light' | 'dark'): void {
   safeLocalSet(THEME_KEY, theme);
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', theme === 'dark' ? '#1A0A04' : '#FDEBD2');
+    meta.setAttribute('content', theme === 'dark' ? '#1E1008' : '#FFF8EC');
   }
+}
+
+function getSavedSection(): MainSection {
+  const saved = safeLocalGet(ACTIVE_SECTION_KEY);
+  if (saved === 'home' || saved === 'contact' || saved === 'about') return saved;
+  return 'home';
+}
+
+function saveSection(sec: MainSection): void {
+  safeLocalSet(ACTIVE_SECTION_KEY, sec);
 }
 
 function isIosSafari(): boolean {
@@ -172,13 +191,11 @@ function isStandaloneApp(): boolean {
   );
 }
 
-function createLogoImg(sizePx: number): HTMLImageElement {
+function createWordmarkImg(): HTMLElement {
   const img = el('img', {
-    src: './assets/aistudio/Logo_without_background_4a57a5d8.png',
+    src: './assets/aistudio/Name_without_background_32741f78.png',
     alt: 'KindMate',
-    width: sizePx,
-    height: sizePx,
-    class: 'shrink-0 object-contain',
+    class: 'km-wordmark-img',
   });
   img.addEventListener(
     'error',
@@ -187,7 +204,7 @@ function createLogoImg(sizePx: number): HTMLImageElement {
     },
     { once: true }
   );
-  return img;
+  return el('span', { class: 'km-wordmark-crop' }, [img]);
 }
 
 function getSafeSameOriginUrl(): string {
@@ -338,14 +355,39 @@ function loadLastBooking(): SavedBooking | null {
 export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker) => void } {
   warnPlaceholderConfig();
 
+  const initialHash = window.location.hash || '#/';
+  const initialSavedSection: MainSection =
+    initialHash === '#/contact'
+      ? 'contact'
+      : initialHash === '#/about' ||
+        initialHash === '#/privacy' ||
+        initialHash === '#/terms' ||
+        initialHash === '#/refund'
+      ? 'about'
+      : getSavedSection();
+
   const state: AppState = {
     lang: getSavedLang(),
     theme: getInitialTheme(),
+    activeSection: initialSavedSection,
+    aboutTab:
+      initialHash === '#/privacy' || initialHash === '#/terms' || initialHash === '#/refund'
+        ? 'whyLegal'
+        : 'aboutMission',
+    activeLegalModal:
+      initialHash === '#/privacy'
+        ? 'privacy'
+        : initialHash === '#/terms'
+        ? 'terms'
+        : initialHash === '#/refund'
+        ? 'refund'
+        : null,
+    showMapModal: false,
+    showSidebar: false,
     isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
     deferredInstallPrompt: null,
     showIosSheet: false,
     showInstallGuide: false,
-    mobileMenuOpen: false,
     waitingSw: null,
     isSubmitting: false,
     toastMessage: '',
@@ -354,7 +396,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
 
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
   let activeRouteCleanup: (() => void) | null = null;
-  let lastRenderedRoute = '';
+  let lastAnimatedSection: MainSection | null = null;
   let fatalShown = false;
 
   function renderFatalFallback(): void {
@@ -363,21 +405,21 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     const lang = state.lang;
     const reloadBtn = el(
       'button',
-      { type: 'button', class: 'km-btn km-btn-primary w-full sm:w-auto' },
+      { type: 'button', class: 'km-btn km-btn-primary w-full' },
       [t(lang, 'fatalReloadBtn')]
     );
     reloadBtn.addEventListener('click', () => window.location.reload());
 
     root.replaceChildren(
-      el('main', { class: 'km-container py-12 max-w-lg mx-auto' }, [
-        el('div', { class: 'km-card p-6 sm:p-8 flex flex-col gap-4 text-center items-center' }, [
+      el('div', { class: 'km-app-frame justify-center p-6' }, [
+        el('div', { class: 'km-card p-6 flex flex-col gap-4 text-center items-center' }, [
           iconAlertTriangle(32),
-          el('h1', { class: 'text-2xl font-semibold' }, [t(lang, 'fatalHeading')]),
-          el('p', { class: 'text-base', style: 'color: var(--text-secondary);' }, [t(lang, 'fatalBody')]),
-          el('div', { class: 'flex flex-col sm:flex-row gap-3 w-full justify-center mt-2' }, [
-            reloadBtn,
-            el('a', { href: buildCallHref(), class: 'km-btn km-btn-secondary w-full sm:w-auto' }, [
-              iconPhone(18),
+          el('h1', { class: 'text-xl font-semibold' }, [t(lang, 'fatalHeading')]),
+          el('p', { class: 'text-sm', style: 'color: var(--text-secondary);' }, [t(lang, 'fatalBody')]),
+          reloadBtn,
+          el('div', { class: 'grid grid-cols-2 gap-2.5 w-full' }, [
+            el('a', { href: buildCallHref(), class: 'km-btn km-btn-secondary' }, [
+              iconPhone(16),
               el('span', {}, [t(lang, 'callLabel')]),
             ]),
             el(
@@ -387,9 +429,9 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
                 target: '_blank',
                 rel: 'noopener noreferrer',
                 referrerpolicy: 'no-referrer',
-                class: 'km-btn km-btn-secondary w-full sm:w-auto',
+                class: 'km-btn km-btn-secondary',
               },
-              [iconWhatsApp(18), el('span', {}, [t(lang, 'whatsappLabel')])]
+              [iconWhatsApp(16), el('span', {}, [t(lang, 'whatsappLabel')])]
             ),
           ]),
         ]),
@@ -403,22 +445,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
   window.addEventListener('unhandledrejection', () => {
     renderFatalFallback();
   });
-
-  function runWithViewTransition(fn: () => void): void {
-    const fxTier = document.documentElement.getAttribute('data-fx');
-    const docAny = document as Document & {
-      startViewTransition?: (cb: () => void) => { finished?: Promise<void> };
-    };
-    if (fxTier === 'full' && typeof docAny.startViewTransition === 'function') {
-      try {
-        docAny.startViewTransition(fn);
-        return;
-      } catch {
-        // Fallback immediately below
-      }
-    }
-    fn();
-  }
 
   function showToast(msg: string): void {
     state.toastMessage = msg;
@@ -444,20 +470,21 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
 
   window.addEventListener('online', () => {
     state.isOnline = true;
-    render();
+    render(false);
   });
   window.addEventListener('offline', () => {
     state.isOnline = false;
-    render();
+    render(false);
   });
   window.addEventListener('beforeinstallprompt', (evt) => {
     evt.preventDefault();
     state.deferredInstallPrompt = evt as BeforeInstallPromptEvent;
+    render(false);
   });
   window.addEventListener('appinstalled', () => {
     state.deferredInstallPrompt = null;
     state.showIosSheet = false;
-    render();
+    render(false);
   });
 
   window.addEventListener('beforeunload', (evt) => {
@@ -470,36 +497,27 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
   window.addEventListener('gmp-quota-exceeded', () => {
     if (!state.mapsQuotaExceeded) {
       state.mapsQuotaExceeded = true;
-      render();
-    }
-  });
-
-  window.addEventListener('km:fx-changed', () => {
-    const toggleBtn = document.querySelector('[data-fx-toggle]');
-    if (toggleBtn) {
-      const tier = document.documentElement.getAttribute('data-fx');
-      toggleBtn.textContent = `${t(state.lang, 'fxToggleLabel')} ${
-        tier === 'off' ? t(state.lang, 'fxReduced') : t(state.lang, 'fxOn')
-      }`;
+      render(false);
     }
   });
 
   function parseRoute():
-    | { name: 'home' }
-    | { name: 'contact' }
-    | { name: 'about' }
+    | { name: 'section'; section: MainSection }
     | { name: 'book'; service: ServiceDefinition }
     | { name: 'done' }
-    | { name: 'privacy' }
-    | { name: 'terms' } {
+    | { name: 'legal'; doc: LegalDocType } {
     const rawHash = window.location.hash || '#/';
     const clean = rawHash.replace(/^#/, '');
-    if (clean === '' || clean === '/') return { name: 'home' };
-    if (clean === '/contact') return { name: 'contact' };
-    if (clean === '/about') return { name: 'about' };
+    if (clean === '' || clean === '/') {
+      return { name: 'section', section: state.activeSection };
+    }
+    if (clean === '/home') return { name: 'section', section: 'home' };
+    if (clean === '/contact') return { name: 'section', section: 'contact' };
+    if (clean === '/about') return { name: 'section', section: 'about' };
     if (clean === '/done') return { name: 'done' };
-    if (clean === '/privacy') return { name: 'privacy' };
-    if (clean === '/terms') return { name: 'terms' };
+    if (clean === '/privacy') return { name: 'legal', doc: 'privacy' };
+    if (clean === '/terms') return { name: 'legal', doc: 'terms' };
+    if (clean === '/refund') return { name: 'legal', doc: 'refund' };
     if (clean.startsWith('/book/')) {
       const id = clean.slice('/book/'.length).replace(/\/+$/, '');
       if (/^[a-z0-9-]+$/.test(id)) {
@@ -507,13 +525,42 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         if (svc) return { name: 'book', service: svc };
       }
     }
-    return { name: 'home' };
+    // Any unknown / neutralized route falls back safely to Home
+    return { name: 'section', section: 'home' };
+  }
+
+  function switchSection(section: MainSection): void {
+    state.activeSection = section;
+    state.activeLegalModal = null;
+    state.showMapModal = false;
+    state.showSidebar = false;
+    saveSection(section);
+    const targetHash = section === 'home' ? '#/' : `#/${section}`;
+    try {
+      if (window.location.hash !== targetHash) {
+        window.history.replaceState(null, '', targetHash);
+      }
+    } catch {
+      window.location.hash = targetHash;
+    }
+    render(true);
   }
 
   function navigate(hash: string): void {
-    state.mobileMenuOpen = false;
+    state.showSidebar = false;
+    if (hash === '#/home' || hash === '#/') {
+      state.activeSection = 'home';
+      saveSection('home');
+    } else if (hash === '#/contact') {
+      state.activeSection = 'contact';
+      saveSection('contact');
+    } else if (hash === '#/about') {
+      state.activeSection = 'about';
+      saveSection('about');
+    }
+
     if (window.location.hash === hash) {
-      render();
+      render(true);
       return;
     }
     window.location.hash = hash;
@@ -526,7 +573,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       if (choice.outcome === 'accepted') {
         state.deferredInstallPrompt = null;
       }
-      render();
+      render(false);
       return;
     }
     if (isIosSafari()) {
@@ -538,452 +585,261 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     renderInstallGuideSheet();
   }
 
-  function createHeaderBgSvg(): SVGSVGElement {
-    const SVG_NS = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(SVG_NS, 'svg');
-    svg.setAttribute('class', 'km-header-bg-svg');
-    svg.setAttribute('viewBox', '0 0 1440 100');
-    svg.setAttribute('preserveAspectRatio', 'none');
-    svg.setAttribute('aria-hidden', 'true');
+  function renderAppHeader(isHome: boolean): HTMLElement {
+    const brandContent = createWordmarkImg();
+    const centerBrand = isHome
+      ? el('div', { class: 'km-wordmark-wrap km-app-wordmark-wrap' }, [brandContent])
+      : (() => {
+          const link = el(
+            'a',
+            {
+              href: '#/',
+              class: 'km-wordmark-wrap km-app-wordmark-wrap',
+              'aria-label': 'KindMate',
+            },
+            [brandContent]
+          );
+          link.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            switchSection('home');
+          });
+          return link;
+        })();
 
-    const defs = document.createElementNS(SVG_NS, 'defs');
-
-    const addStops = (gradEl: SVGLinearGradientElement, list: Array<[string, string]>) => {
-      for (const [offset, color] of list) {
-        const stop = document.createElementNS(SVG_NS, 'stop');
-        stop.setAttribute('offset', offset);
-        stop.setAttribute('stop-color', color);
-        gradEl.appendChild(stop);
-      }
-    };
-
-    const navFillGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    navFillGrad.setAttribute('id', 'km-nav-bg-grad');
-    navFillGrad.setAttribute('x1', '0%');
-    navFillGrad.setAttribute('y1', '0%');
-    navFillGrad.setAttribute('x2', '100%');
-    navFillGrad.setAttribute('y2', '0%');
-    addStops(
-      navFillGrad,
-      state.theme === 'dark'
-        ? [
-            ['0%', '#3C2418'],
-            ['20%', '#372015'],
-            ['42%', '#311C12'],
-            ['64%', '#2B180F'],
-            ['84%', '#26140C'],
-            ['100%', '#21110A'],
-          ]
-        : [
-            ['0%', '#F7EBDC'],
-            ['20%', '#F3E3CE'],
-            ['42%', '#EDD9C0'],
-            ['64%', '#E6CEB1'],
-            ['84%', '#DFC3A2'],
-            ['100%', '#D8B994'],
-          ]
-    );
-    defs.appendChild(navFillGrad);
-
-    const goldBorderGrad = document.createElementNS(SVG_NS, 'linearGradient');
-    goldBorderGrad.setAttribute('id', 'km-wave-gold-border');
-    goldBorderGrad.setAttribute('x1', '0%');
-    goldBorderGrad.setAttribute('y1', '0%');
-    goldBorderGrad.setAttribute('x2', '100%');
-    goldBorderGrad.setAttribute('y2', '0%');
-    addStops(goldBorderGrad, [
-      ['0%', '#D4962A'],
-      ['18%', '#E8B84B'],
-      ['36%', '#F7DC7E'],
-      ['52%', '#FCE89C'],
-      ['68%', '#EAC054'],
-      ['85%', '#D89D30'],
-      ['100%', '#C88922'],
+    return el('header', { class: 'km-app-header' }, [
+      createSidebarMenuBtn(),
+      el('div', { class: 'km-app-header-center' }, [centerBrand]),
+      el('span', { class: 'w-10 shrink-0', 'aria-hidden': 'true' }),
     ]);
-    defs.appendChild(goldBorderGrad);
-
-    svg.appendChild(defs);
-
-    // Single seamless wavy navbar shape from y=0 down to the bottom curve (eliminates any straight seam line)
-    const fillPath = document.createElementNS(SVG_NS, 'path');
-    fillPath.setAttribute('d', 'M0,0 L1440,0 L1440,78 C980,58 380,102 0,76 Z');
-    fillPath.setAttribute('fill', 'url(#km-nav-bg-grad)');
-    svg.appendChild(fillPath);
-
-    // Subtle soft golden sheen underneath the border
-    const goldHaloPath = document.createElementNS(SVG_NS, 'path');
-    goldHaloPath.setAttribute(
-      'd',
-      'M0,78 C380,104 980,60 1440,80 L1440,85 C980,62 380,106 0,83 Z'
-    );
-    goldHaloPath.setAttribute('fill', '#C98924');
-    goldHaloPath.setAttribute('opacity', '0.22');
-    svg.appendChild(goldHaloPath);
-
-    // Smoothly tapered golden bottom border: defined at edges, sleek & thinned through the wave curves
-    const goldBorderPath = document.createElementNS(SVG_NS, 'path');
-    goldBorderPath.setAttribute(
-      'd',
-      'M0,76 C380,102 980,58 1440,78 L1440,82.6 C980,60.2 380,104.2 0,80.6 Z'
-    );
-    goldBorderPath.setAttribute('fill', 'url(#km-wave-gold-border)');
-    svg.appendChild(goldBorderPath);
-
-    return svg;
   }
 
-  function renderHeader(currentRouteName: string): HTMLElement {
+  function createSidebarMenuBtn(): HTMLButtonElement {
+    const lang = state.lang;
+    const btn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'km-ctrl-chip',
+        'aria-label': t(lang, 'navMenuOpenAria'),
+        'aria-expanded': state.showSidebar ? 'true' : 'false',
+      },
+      [iconMenu(19)]
+    );
+    btn.addEventListener('click', () => {
+      state.showSidebar = !state.showSidebar;
+      render(false);
+    });
+    return btn;
+  }
+
+  function buildSidebarDrawer(): HTMLElement {
     const lang = state.lang;
     const standalone = isStandaloneApp();
 
-    const enBtn = el(
+    const closeBtn = el(
       'button',
       {
         type: 'button',
-        class: 'km-header-lang-btn',
-        'aria-pressed': lang === 'en' ? 'true' : 'false',
+        class: 'km-ctrl-chip',
+        'aria-label': t(lang, 'navMenuCloseAria'),
       },
-      [t(lang, 'langEn')]
+      [iconClose(18)]
     );
-    enBtn.addEventListener('click', () => {
-      if (state.lang !== 'en') {
-        state.lang = 'en';
-        saveLang('en');
-        render();
-      }
+    closeBtn.addEventListener('click', () => {
+      state.showSidebar = false;
+      render(false);
     });
 
-    const taBtn = el(
-      'button',
-      {
-        type: 'button',
-        class: 'km-header-lang-btn',
-        'aria-pressed': lang === 'ta' ? 'true' : 'false',
-      },
-      [t(lang, 'langTa')]
-    );
-    taBtn.addEventListener('click', () => {
-      if (state.lang !== 'ta') {
-        state.lang = 'ta';
-        saveLang('ta');
-        render();
-      }
-    });
-
-    const langGroup = el(
-      'div',
-      { class: 'km-header-lang-group', role: 'group', 'aria-label': t(lang, 'langToggleLabel') },
-      [enBtn, taBtn]
-    );
-
-    const themeBtn = el(
-      'button',
-      {
-        type: 'button',
-        class: 'km-header-ctrl',
-        'aria-label': state.theme === 'dark' ? t(lang, 'themeToggleToLight') : t(lang, 'themeToggleToDark'),
-      },
-      [state.theme === 'dark' ? iconSun(18) : iconMoon(18)]
-    );
-    themeBtn.addEventListener('click', () => {
-      runWithViewTransition(() => {
-        state.theme = state.theme === 'dark' ? 'light' : 'dark';
-        applyTheme(state.theme);
-        render();
-      });
-    });
-
-    // Single Install App button inside the navbar across all screen sizes
-    const installAppBtn = !standalone
-      ? (() => {
-          const btn = el(
-            'button',
-            {
-              type: 'button',
-              class: 'km-header-install',
-              'aria-label': t(lang, 'navInstallApp'),
-            },
-            [
-              iconDownload(15),
-              el('span', { class: 'hidden sm:inline' }, [t(lang, 'navInstallApp')]),
-              el('span', { class: 'sm:hidden' }, [t(lang, 'installButton')]),
-            ]
-          );
-          btn.addEventListener('click', () => {
-            void triggerInstallApp();
-          });
-          return btn;
-        })()
-      : null;
-
-    const navItems: Array<{ route: 'home' | 'about' | 'contact'; href: string; label: string }> = [
-      { route: 'home', href: '#/', label: t(lang, 'navHome') },
-      { route: 'about', href: '#/about', label: t(lang, 'navAbout') },
-      { route: 'contact', href: '#/contact', label: t(lang, 'navContact') },
-    ];
-
-    const isLandingRoute =
-      currentRouteName === 'home' || currentRouteName === 'about' || currentRouteName === 'contact';
-
-    const handleSectionNavClick = (
-      ev: MouseEvent,
-      targetRoute: 'home' | 'about' | 'contact',
-      targetHref: string
-    ) => {
-      if (!isLandingRoute) return;
-      ev.preventDefault();
-      if (state.mobileMenuOpen) {
-        state.mobileMenuOpen = false;
-        const headerEl = root.querySelector('header.km-header');
-        headerEl?.querySelector('.km-mobile-drawer-wrap')?.remove();
-        const toggle = headerEl?.querySelector('.km-menu-toggle');
-        if (toggle) toggle.setAttribute('aria-expanded', 'false');
-      }
-      setActiveNavRoute(targetRoute);
-      try {
-        window.history.replaceState(null, '', targetHref);
-      } catch {
-        // Ignore history restrictions
-      }
-      scrollToLandingSection(targetRoute, 'smooth');
-    };
-
-    const desktopNav = el(
-      'nav',
-      { class: 'km-nav', 'aria-label': 'Primary' },
-      navItems.map((item) => {
-        const link = el(
-          'a',
-          {
-            href: item.href,
-            class: 'km-nav-link',
-            'data-nav-route': item.route,
-            'aria-current': currentRouteName === item.route ? 'page' : undefined,
-          },
-          [item.label]
-        );
-        link.addEventListener('click', (ev) => handleSectionNavClick(ev, item.route, item.href));
-        return link;
-      })
-    );
-
-    const menuToggleBtn = el(
-      'button',
-      {
-        type: 'button',
-        class: 'km-header-ctrl km-menu-toggle',
-        'aria-expanded': state.mobileMenuOpen ? 'true' : 'false',
-        'aria-controls': 'km-mobile-drawer',
-        'aria-label': state.mobileMenuOpen ? t(lang, 'navMenuCloseAria') : t(lang, 'navMenuOpenAria'),
-      },
-      [state.mobileMenuOpen ? iconClose(20) : iconMenu(20)]
-    );
-    menuToggleBtn.addEventListener('click', () => {
-      state.mobileMenuOpen = !state.mobileMenuOpen;
-      render();
-    });
-
-    const brandLink = el('a', { href: '#/', class: 'km-brand' }, [
-      createLogoImg(28),
-      el('span', { class: 'km-brand-name' }, [t(lang, 'appName')]),
-    ]);
-    brandLink.addEventListener('click', (ev) => handleSectionNavClick(ev, 'home', '#/'));
-
-    const headerChildren: HTMLElement[] = [
-      el('div', { class: 'km-header-wrap' }, [
-        createHeaderBgSvg(),
-        el('div', { class: 'km-container km-header-inner' }, [
-          brandLink,
-          desktopNav,
-          el('div', { class: 'km-header-actions' }, [
-            el('div', { class: 'km-header-desktop-tools' }, [langGroup, themeBtn]),
-            installAppBtn,
-            menuToggleBtn,
+    const mapBtn = el('button', { type: 'button', class: 'km-sidebar-item' }, [
+      el('div', { class: 'flex items-center gap-2.5 min-w-0' }, [
+        el('span', { class: 'shrink-0', style: 'color: var(--gold-copper);' }, [iconMapPin(19)]),
+        el('div', { class: 'min-w-0' }, [
+          el('p', { class: 'text-sm font-bold truncate' }, [t(lang, 'homeServiceAreaBtn')]),
+          el('p', { class: 'text-xs truncate', style: 'color: var(--text-secondary);' }, [
+            t(lang, 'menuAreaSub', { km: CONFIG.SERVICE_AREA_RADIUS_KM }),
           ]),
         ]),
       ]),
-    ];
+      iconChevronRight(16),
+    ]);
+    mapBtn.addEventListener('click', () => {
+      state.showSidebar = false;
+      state.showMapModal = true;
+      render(false);
+    });
 
-    if (state.mobileMenuOpen) {
-      const mNavLinks = navItems.map((item) => {
-        const iconNode =
-          item.route === 'home'
-            ? iconHome(18)
-            : item.route === 'about'
-            ? iconInfo(18)
-            : iconPhone(18);
-        const link = el(
-          'a',
+    const installBtn = !standalone
+      ? (() => {
+          const b = el('button', { type: 'button', class: 'km-sidebar-item' }, [
+            el('div', { class: 'flex items-center gap-2.5 min-w-0' }, [
+              el('span', { class: 'shrink-0', style: 'color: var(--gold-copper);' }, [
+                iconDownload(19),
+              ]),
+              el('div', { class: 'min-w-0' }, [
+                el('p', { class: 'text-sm font-bold truncate' }, [t(lang, 'navInstallApp')]),
+                el('p', { class: 'text-xs truncate', style: 'color: var(--text-secondary);' }, [
+                  t(lang, 'menuInstallSub'),
+                ]),
+              ]),
+            ]),
+            iconChevronRight(16),
+          ]);
+          b.addEventListener('click', () => {
+            state.showSidebar = false;
+            render(false);
+            void triggerInstallApp();
+          });
+          return b;
+        })()
+      : null;
+
+    const makeLangChoice = (code: Lang, label: string) => {
+      const btn = el(
+        'button',
+        {
+          type: 'button',
+          class: 'km-sidebar-seg-btn',
+          'aria-pressed': state.lang === code ? 'true' : 'false',
+        },
+        [label]
+      );
+      btn.addEventListener('click', () => {
+        if (state.lang !== code) {
+          state.lang = code;
+          saveLang(code);
+          render(false);
+        }
+      });
+      return btn;
+    };
+
+    const langGroup = el('div', { class: 'km-sidebar-group' }, [
+      el('p', { class: 'text-xs font-bold', style: 'color: var(--text-secondary);' }, [
+        t(lang, 'langToggleLabel'),
+      ]),
+      el('div', { class: 'km-sidebar-seg' }, [
+        makeLangChoice('en', t(lang, 'langEn')),
+        makeLangChoice('ta', t(lang, 'langTa')),
+      ]),
+    ]);
+
+    const makeThemeChoice = (mode: 'light' | 'dark', label: string, icon: SVGSVGElement) => {
+      const btn = el(
+        'button',
+        {
+          type: 'button',
+          class: 'km-sidebar-seg-btn',
+          'aria-pressed': state.theme === mode ? 'true' : 'false',
+        },
+        [icon, el('span', {}, [label])]
+      );
+      btn.addEventListener('click', () => {
+        if (state.theme !== mode) {
+          state.theme = mode;
+          applyTheme(mode);
+          render(false);
+        }
+      });
+      return btn;
+    };
+
+    const themeGroup = el('div', { class: 'km-sidebar-group' }, [
+      el('p', { class: 'text-xs font-bold', style: 'color: var(--text-secondary);' }, [
+        t(lang, 'menuThemeLabel'),
+      ]),
+      el('div', { class: 'km-sidebar-seg' }, [
+        makeThemeChoice('light', t(lang, 'navThemeLight'), iconSun(15)),
+        makeThemeChoice('dark', t(lang, 'navThemeDark'), iconMoon(15)),
+      ]),
+    ]);
+
+    const panel = el(
+      'aside',
+      {
+        class: 'km-sidebar-panel',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': t(lang, 'navMenuOpenAria'),
+      },
+      [
+        el('div', { class: 'km-sidebar-top' }, [
+          el('div', { class: 'km-wordmark-wrap' }, [createWordmarkImg()]),
+          closeBtn,
+        ]),
+        el('div', { class: 'km-scroll-inner flex flex-col gap-2.5 flex-1 min-h-0' }, [
+          mapBtn,
+          installBtn,
+          langGroup,
+          themeGroup,
+        ]),
+      ]
+    );
+
+    const backdrop = el('div', { class: 'km-sidebar-backdrop' }, [panel]);
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) {
+        state.showSidebar = false;
+        render(false);
+      }
+    });
+    return backdrop;
+  }
+
+  /* Sidebar-triggered menu & drawer helpers defined above; header is unified via renderAppHeader() */
+
+  function renderBanners(): HTMLElement | null {
+    const lang = state.lang;
+    const items: HTMLElement[] = [];
+
+    if (state.mapsQuotaExceeded) {
+      items.push(
+        el(
+          'div',
           {
-            href: item.href,
-            class: 'km-mobile-nav-item',
-            'data-nav-route': item.route,
-            'aria-current': currentRouteName === item.route ? 'page' : undefined,
+            role: 'alert',
+            class: 'km-banner-pill',
+            style: 'background-color: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border);',
           },
           [
-            el('span', { class: 'inline-flex items-center gap-3' }, [iconNode, el('span', {}, [item.label])]),
-            iconArrowRight(16),
-          ]
-        );
-        link.addEventListener('click', (ev) => {
-          state.mobileMenuOpen = false;
-          handleSectionNavClick(ev, item.route, item.href);
-        });
-        return link;
-      });
-
-      const mEnBtn = el(
-        'button',
-        {
-          type: 'button',
-          class: 'km-lang-btn',
-          'aria-pressed': lang === 'en' ? 'true' : 'false',
-        },
-        [t(lang, 'langEn')]
-      );
-      mEnBtn.addEventListener('click', () => {
-        if (state.lang !== 'en') {
-          state.lang = 'en';
-          saveLang('en');
-          render();
-        }
-      });
-
-      const mTaBtn = el(
-        'button',
-        {
-          type: 'button',
-          class: 'km-lang-btn',
-          'aria-pressed': lang === 'ta' ? 'true' : 'false',
-        },
-        [t(lang, 'langTa')]
-      );
-      mTaBtn.addEventListener('click', () => {
-        if (state.lang !== 'ta') {
-          state.lang = 'ta';
-          saveLang('ta');
-          render();
-        }
-      });
-
-      const mThemeBtn = el(
-        'button',
-        {
-          type: 'button',
-          class: 'km-btn km-btn-secondary',
-          style: 'min-height: 44px; padding: 8px 12px; font-size: 0.9rem;',
-        },
-        [
-          state.theme === 'dark' ? iconSun(18) : iconMoon(18),
-          el('span', {}, [state.theme === 'dark' ? t(lang, 'navThemeLight') : t(lang, 'navThemeDark')]),
-        ]
-      );
-      mThemeBtn.addEventListener('click', () => {
-        runWithViewTransition(() => {
-          state.theme = state.theme === 'dark' ? 'light' : 'dark';
-          applyTheme(state.theme);
-          render();
-        });
-      });
-
-      const drawer = el(
-        'div',
-        {
-          id: 'km-mobile-drawer',
-          class: 'km-mobile-drawer',
-          role: 'region',
-          'aria-label': t(lang, 'navMenuOpenAria'),
-        },
-        [
-          ...mNavLinks,
-          el('div', { class: 'km-mobile-drawer-divider' }),
-          el('div', { class: 'flex flex-wrap items-center justify-between gap-2' }, [
-            el('div', { class: 'km-lang-group', role: 'group', 'aria-label': t(lang, 'langToggleLabel') }, [
-              mEnBtn,
-              mTaBtn,
+            el('div', { class: 'flex items-center gap-2 min-w-0' }, [
+              iconAlertTriangle(16),
+              el('span', { class: 'truncate' }, [t(lang, 'quotaBannerText')]),
             ]),
-            mThemeBtn,
-          ]),
-          el('div', { class: 'grid grid-cols-2 gap-2 pt-1' }, [
             el(
               'a',
               {
-                href: buildCallHref(),
-                class: 'km-btn km-btn-secondary',
-                style: 'min-height: 44px; padding: 8px 10px; font-size: 0.9rem;',
-              },
-              [iconPhone(16), el('span', {}, [t(lang, 'callLabel')])]
-            ),
-            el(
-              'a',
-              {
-                href: buildWhatsAppHref(),
+                href: 'https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors',
                 target: '_blank',
                 rel: 'noopener noreferrer',
                 referrerpolicy: 'no-referrer',
-                class: 'km-btn km-btn-secondary',
-                style: 'min-height: 44px; padding: 8px 10px; font-size: 0.9rem;',
+                class: 'underline shrink-0',
+                style: 'color: inherit;',
               },
-              [iconWhatsApp(16), el('span', {}, [t(lang, 'whatsappLabel')])]
+              [t(lang, 'quotaBannerLink')]
             ),
-          ]),
-        ]
+          ]
+        )
       );
-
-      headerChildren.push(el('div', { class: 'km-mobile-drawer-wrap' }, [drawer]));
-    }
-
-    return el('header', { class: 'km-header' }, headerChildren);
-  }
-
-  function renderBanners(): HTMLElement {
-    const lang = state.lang;
-    const stack = el('div', { class: 'km-container' });
-
-    if (state.mapsQuotaExceeded) {
-      const quotaBanner = el(
-        'div',
-        {
-          role: 'alert',
-          class: 'sticky top-16 z-50 mt-3 p-3 rounded-xl flex flex-wrap items-center justify-between gap-2 text-sm font-medium',
-          style: 'background-color: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border);',
-        },
-        [
-          el('div', { class: 'flex items-center gap-2' }, [
-            iconAlertTriangle(18),
-            el('span', {}, [
-              `${t(lang, 'quotaBannerText')} `,
-              el(
-                'a',
-                {
-                  href: 'https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors',
-                  target: '_blank',
-                  rel: 'noopener noreferrer',
-                  referrerpolicy: 'no-referrer',
-                  class: 'underline font-semibold',
-                  style: 'color: inherit;',
-                },
-                [t(lang, 'quotaBannerLink')]
-              ),
-            ]),
-          ]),
-        ]
-      );
-      stack.appendChild(quotaBanner);
     }
 
     if (!state.isOnline) {
-      const offlineBox = el(
-        'div',
-        {
-          role: 'status',
-          'aria-live': 'polite',
-          class: 'mt-3 p-3 rounded-xl flex items-center gap-2 text-sm font-medium',
-          style: 'background-color: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border);',
-        },
-        [iconAlertTriangle(18), el('span', {}, [t(lang, 'offlineBanner')])]
+      items.push(
+        el(
+          'div',
+          {
+            role: 'status',
+            'aria-live': 'polite',
+            class: 'km-banner-pill',
+            style: 'background-color: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border);',
+          },
+          [
+            el('div', { class: 'flex items-center gap-2 min-w-0' }, [
+              iconAlertTriangle(16),
+              el('span', {}, [t(lang, 'offlineBanner')]),
+            ]),
+          ]
+        )
       );
-      stack.appendChild(offlineBox);
     }
 
     if (state.waitingSw) {
@@ -992,516 +848,408 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         {
           type: 'button',
           class: 'km-btn km-btn-primary',
-          style: 'min-height: 40px; padding: 8px 14px; font-size: 0.875rem;',
+          style: 'min-height: 34px; padding: 4px 12px; font-size: 0.78rem;',
         },
         [t(lang, 'updateBannerAction')]
       );
       updateBtn.addEventListener('click', () => {
-        if (state.waitingSw) {
-          state.waitingSw.postMessage({ type: 'SKIP_WAITING' });
+        state.waitingSw?.postMessage({ type: 'SKIP_WAITING' });
+      });
+      items.push(
+        el('div', { role: 'status', class: 'km-banner-pill km-card' }, [
+          el('span', { class: 'truncate' }, [t(lang, 'updateBannerText')]),
+          updateBtn,
+        ])
+      );
+    }
+
+    if (items.length === 0) return null;
+    return el('div', { class: 'km-banners' }, items);
+  }
+
+  function renderFloatingNavbar(activeSection: MainSection): HTMLElement {
+    const lang = state.lang;
+    const navSpecs: Array<{
+      id: MainSection;
+      label: string;
+      icon: (filled: boolean) => SVGSVGElement;
+    }> = [
+      { id: 'home', label: t(lang, 'navHome'), icon: (filled) => iconHome(18, filled) },
+      { id: 'contact', label: t(lang, 'navContact'), icon: (filled) => iconPhone(18, filled) },
+      { id: 'about', label: t(lang, 'navAbout'), icon: (filled) => iconInfo(18, filled) },
+    ];
+
+    const buttons = navSpecs.map((item) => {
+      const isActive = activeSection === item.id;
+      const btn = el(
+        'button',
+        {
+          type: 'button',
+          class: 'km-nav-item',
+          'data-nav-tab': item.id,
+          'aria-current': isActive ? 'page' : undefined,
+        },
+        [
+          item.icon(isActive),
+          el('span', { class: 'km-nav-label' }, [item.label]),
+        ]
+      );
+      btn.addEventListener('click', () => {
+        if (state.activeSection !== item.id) {
+          switchSection(item.id);
         }
       });
-
-      const updateBox = el(
-        'div',
-        {
-          role: 'status',
-          class: 'mt-3 p-3 rounded-xl flex flex-wrap items-center justify-between gap-3 km-card',
-        },
-        [el('span', { class: 'text-sm font-medium' }, [t(lang, 'updateBannerText')]), updateBtn]
-      );
-      stack.appendChild(updateBox);
-    }
-
-    return stack;
-  }
-
-  function renderIosSheet(): void {
-    const existing = document.getElementById('km-ios-sheet-root');
-    if (existing) existing.remove();
-    if (!state.showIosSheet) return;
-
-    const lang = state.lang;
-    const closeBtn = el(
-      'button',
-      { type: 'button', class: 'km-btn km-btn-primary w-full mt-5' },
-      [t(lang, 'iosSheetClose')]
-    );
-    closeBtn.addEventListener('click', () => {
-      state.showIosSheet = false;
-      renderIosSheet();
+      return btn;
     });
 
-    const sheet = el(
-      'div',
+    const navPill = el(
+      'nav',
       {
-        class: 'km-sheet',
-        role: 'dialog',
-        'aria-modal': 'true',
-        'aria-labelledby': 'km-ios-sheet-title',
+        class: 'km-floating-nav',
+        'aria-label': 'Primary Navigation',
       },
-      [
-        el('div', { class: 'flex items-center justify-between gap-3 mb-3' }, [
-          el('h2', { id: 'km-ios-sheet-title', class: 'text-lg font-semibold' }, [
-            t(lang, 'iosSheetTitle'),
-          ]),
-          (() => {
-            const xBtn = el(
-              'button',
-              { type: 'button', class: 'km-icon-btn', 'aria-label': t(lang, 'iosSheetClose') },
-              [iconClose(18)]
-            );
-            xBtn.addEventListener('click', () => {
-              state.showIosSheet = false;
-              renderIosSheet();
-            });
-            return xBtn;
-          })(),
-        ]),
-        el('p', { class: 'text-base mb-2' }, [t(lang, 'iosSheetStep1')]),
-        el('p', { class: 'text-base' }, [t(lang, 'iosSheetStep2')]),
-        closeBtn,
-      ]
+      buttons
     );
 
-    const backdrop = el('div', { id: 'km-ios-sheet-root', class: 'km-sheet-backdrop' }, [sheet]);
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) {
-        state.showIosSheet = false;
-        renderIosSheet();
-      }
-    });
-    document.body.appendChild(backdrop);
-    closeBtn.focus();
+    return el('div', { class: 'km-floating-nav-dock' }, [navPill]);
   }
 
-  function renderInstallGuideSheet(): void {
-    const existing = document.getElementById('km-install-guide-root');
-    if (existing) existing.remove();
-    if (!state.showInstallGuide) return;
-
+  /* ============================================================================
+   * SECTION 1: HOME (Single-screen, zero page scroll)
+   * ============================================================================ */
+  function buildHomeView(animate: boolean): HTMLElement {
     const lang = state.lang;
-    const inIframe = (() => {
-      try {
-        return window.self !== window.top;
-      } catch {
-        return true;
-      }
-    })();
 
-    const closeBtn = el(
-      'button',
-      { type: 'button', class: 'km-btn km-btn-secondary w-full' },
-      [t(lang, 'installGuideClose')]
-    );
-    closeBtn.addEventListener('click', () => {
-      state.showInstallGuide = false;
-      renderInstallGuideSheet();
-    });
+    const header = renderAppHeader(true);
 
-    const openTabLink = inIframe
-      ? el(
+    const headline = el('div', { class: 'km-home-hero' }, [
+      el('h1', { id: 'page-heading', tabindex: '-1', class: 'km-home-headline' }, [
+        t(lang, 'heroHeadlinePart1'),
+        el('span', { class: 'km-home-headline-accent' }, [t(lang, 'heroHeadlineAccent')]),
+      ]),
+      el('p', { class: 'km-home-subtitle' }, [t(lang, 'heroSubtitle')]),
+    ]);
+
+    const servicesTitleDivider = el('div', { class: 'km-section-divider-title' }, [
+      el('h2', { class: 'km-pill-heading' }, [t(lang, 'servicesHeading')]),
+    ]);
+
+    const servicesGrid = el(
+      'div',
+      { class: 'km-home-services-grid' },
+      SERVICES.map((svc) => {
+        const iconBox = el('div', { class: 'flex items-center justify-center' }, [
+          serviceSimpleIconSvg(svc.id),
+        ]);
+
+        const tileBtn = el(
           'a',
           {
-            href: getSafeSameOriginUrl(),
-            target: '_blank',
-            rel: 'noopener noreferrer',
-            referrerpolicy: 'no-referrer',
-            class: 'km-btn km-btn-primary w-full',
+            href: `#/book/${svc.id}`,
+            class: 'km-service-tile',
           },
-          [iconExternalLink(18), el('span', {}, [t(lang, 'installGuideOpenTab')])]
-        )
-      : null;
-
-    const sheet = el(
-      'div',
-      {
-        class: 'km-sheet',
-        role: 'dialog',
-        'aria-modal': 'true',
-        'aria-labelledby': 'km-install-guide-title',
-      },
-      [
-        el('div', { class: 'flex items-center justify-between gap-3 mb-3' }, [
-          el('h2', { id: 'km-install-guide-title', class: 'text-lg font-semibold' }, [
-            t(lang, 'installGuideTitle'),
-          ]),
-          (() => {
-            const xBtn = el(
-              'button',
-              { type: 'button', class: 'km-icon-btn', 'aria-label': t(lang, 'installGuideClose') },
-              [iconClose(18)]
-            );
-            xBtn.addEventListener('click', () => {
-              state.showInstallGuide = false;
-              renderInstallGuideSheet();
-            });
-            return xBtn;
-          })(),
-        ]),
-        el('p', { class: 'text-sm mb-3', style: 'color: var(--text-secondary);' }, [
-          t(lang, 'installGuideDesc'),
-        ]),
-        el('p', { class: 'text-base mb-2' }, [t(lang, 'installGuideStep1')]),
-        el('p', { class: 'text-base mb-3' }, [t(lang, 'installGuideStep2')]),
-        inIframe
-          ? el('p', { class: 'km-soft-note mb-4 text-sm' }, [t(lang, 'installGuideIframeNote')])
-          : null,
-        el('div', { class: 'flex flex-col gap-2.5 mt-4' }, [openTabLink, closeBtn]),
-      ]
+          [
+            iconBox,
+            el('div', { class: 'w-full' }, [
+              el('h3', { class: 'km-service-tile-title' }, [svc.name[lang]]),
+              el('p', { class: 'km-service-tile-desc' }, [svc.description[lang]]),
+            ]),
+            el(
+              'span',
+              {
+                class: 'km-btn km-btn-primary w-full mt-2',
+                style: 'min-height: 38px; padding: 6px 8px; font-size: clamp(0.7rem, 2.3vw, 0.78rem); line-height: 1.15;',
+              },
+              [t(lang, 'selectServiceBtn')]
+            ),
+          ]
+        );
+        return tileBtn;
+      })
     );
 
-    const backdrop = el('div', { id: 'km-install-guide-root', class: 'km-sheet-backdrop' }, [sheet]);
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) {
-        state.showInstallGuide = false;
-        renderInstallGuideSheet();
-      }
-    });
-    document.body.appendChild(backdrop);
-    closeBtn.focus();
-  }
-
-  function setActiveNavRoute(active: 'home' | 'about' | 'contact'): void {
-    const links = root.querySelectorAll<HTMLElement>('[data-nav-route]');
-    links.forEach((link) => {
-      if (link.getAttribute('data-nav-route') === active) {
-        link.setAttribute('aria-current', 'page');
-      } else {
-        link.removeAttribute('aria-current');
-      }
-    });
-  }
-
-  function scrollToLandingSection(
-    section: 'home' | 'about' | 'contact',
-    behavior: ScrollBehavior = 'smooth'
-  ): void {
-    if (section === 'home') {
-      window.scrollTo({ top: 0, behavior });
-      return;
-    }
-    const targetId = section === 'about' ? 'about-section' : 'contact-section';
-    const target = document.getElementById(targetId);
-    if (target) {
-      target.scrollIntoView({ behavior, block: 'start' });
-    }
-  }
-
-  function renderFooter(): HTMLElement {
-    const lang = state.lang;
-    const year = new Date().getFullYear();
-
-    const currentTier = document.documentElement.getAttribute('data-fx');
-    const fxToggleBtn = el(
+    const areaMapBtn = el(
       'button',
       {
         type: 'button',
-        'data-fx-toggle': 'true',
-        class: 'underline underline-offset-4 bg-transparent border-0 p-0 cursor-pointer font-medium',
-        style: 'color: var(--text-primary);',
+        class: 'km-btn km-btn-secondary shrink-0',
+        style: 'min-height: 34px; padding: 4px 12px; font-size: 0.74rem;',
       },
-      [
-        `${t(lang, 'fxToggleLabel')} ${
-          currentTier === 'off' ? t(lang, 'fxReduced') : t(lang, 'fxOn')
-        }`,
-      ]
+      [iconMapPin(14), el('span', {}, [t(lang, 'homeServiceAreaBtn')])]
     );
+    areaMapBtn.addEventListener('click', () => {
+      state.showMapModal = true;
+      render(false);
+    });
+
+    const areaStrip = el('div', { class: 'km-home-area-bar' }, [
+      el('span', { class: 'truncate' }, [t(lang, 'heroAreaNote')]),
+      areaMapBtn,
+    ]);
 
     return el(
-      'footer',
+      'section',
       {
-        class: 'km-footer border-t',
-        style: 'border-color: var(--border-color); background-color: var(--bg-surface-subtle);',
+        class: `km-module-view${animate ? ' km-module-enter' : ''}`,
+        'aria-labelledby': 'page-heading',
       },
       [
-        el('div', { class: 'km-container py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs sm:text-sm' }, [
-          el('div', { class: 'flex items-center gap-2 min-w-0' }, [
-            createLogoImg(24),
-            el('p', { class: 'truncate' }, [
-              el('span', { class: 'font-semibold' }, [t(lang, 'appName')]),
-              el('span', { style: 'color: var(--text-secondary);' }, [
-                ` · ${t(lang, 'footerServiceAreaValue')}`,
-              ]),
-            ]),
-          ]),
-          el(
-            'div',
-            {
-              class: 'flex flex-wrap items-center gap-x-4 gap-y-1',
-              style: 'color: var(--text-secondary);',
-            },
-            [
-              el('nav', { class: 'flex flex-wrap items-center gap-x-4 gap-y-1', 'aria-label': 'Legal' }, [
-                el(
-                  'a',
-                  {
-                    href: '#/privacy',
-                    class: 'underline underline-offset-4 inline-flex items-center py-0.5',
-                    style: 'color: var(--text-primary);',
-                  },
-                  [t(lang, 'footerPrivacy')]
-                ),
-                el(
-                  'a',
-                  {
-                    href: '#/terms',
-                    class: 'underline underline-offset-4 inline-flex items-center py-0.5',
-                    style: 'color: var(--text-primary);',
-                  },
-                  [t(lang, 'footerTerms')]
-                ),
-                fxToggleBtn,
-              ]),
-              el('p', {}, [t(lang, 'footerCopyright', { year })]),
-            ]
-          ),
+        header,
+        el('div', { class: 'km-home-body km-scroll-inner' }, [
+          headline,
+          servicesTitleDivider,
+          servicesGrid,
+          areaStrip,
         ]),
       ]
     );
   }
 
-  function renderHome(main: HTMLElement): void {
+  /* ============================================================================
+   * SECTION 2: CONTACT (3 horizontal cards fitting cleanly in 1 screen)
+   * ============================================================================ */
+  function buildContactView(animate: boolean): HTMLElement {
     const lang = state.lang;
-    main.appendChild(claySpriteSvg());
 
-    const ctaBtn = el('button', { type: 'button', class: 'km-btn km-btn-primary w-full sm:w-auto' }, [
-      t(lang, 'heroCta'),
-      iconArrowRight(18),
+    const titleWrap = el('div', { class: 'km-section-divider-title' }, [
+      el('h1', { id: 'page-heading', tabindex: '-1', class: 'text-xl sm:text-2xl font-bold' }, [
+        t(lang, 'contactTitle'),
+      ]),
     ]);
-    ctaBtn.addEventListener('click', () => {
-      const sec = document.getElementById('services');
-      if (sec) {
-        sec.scrollIntoView({ behavior: 'smooth' });
-        const heading = sec.querySelector('h2');
-        if (heading instanceof HTMLElement) {
-          heading.setAttribute('tabindex', '-1');
-          heading.focus({ preventScroll: true });
-        }
-      }
-    });
 
-    const quickPlumbingBtn = el(
-      'a',
-      {
-        href: '#/book/plumbing',
-        class: 'km-btn km-btn-secondary w-full sm:w-auto',
-      },
-      [SERVICES[0].name[lang]]
+    const makeContactCard = (
+      iconNode: SVGSVGElement,
+      title: string,
+      desc: string,
+      actionEl: HTMLElement
+    ) =>
+      el('article', { class: 'km-card km-split-card' }, [
+        el('div', { class: 'km-split-icon-col' }, [iconNode]),
+        el('div', { class: 'flex flex-col gap-1.5 min-w-0' }, [
+          el('h2', { class: 'text-base sm:text-lg font-bold leading-tight' }, [title]),
+          el('p', { class: 'text-xs sm:text-sm leading-snug', style: 'color: var(--text-secondary);' }, [
+            desc,
+          ]),
+          el('div', { class: 'pt-0.5' }, [actionEl]),
+        ]),
+      ]);
+
+    const callCard = makeContactCard(
+      iconHeadset(34),
+      t(lang, 'contactSupportTitle'),
+      t(lang, 'contactSupportDesc'),
+      el('a', { href: buildCallHref(), class: 'km-btn km-btn-primary' }, [
+        iconPhone(15),
+        el('span', {}, [t(lang, 'contactCallBtn')]),
+      ])
     );
 
-    const heroBackChildren: HTMLElement[] = [
-      el('div', { class: 'fx-orb fx-orb-a' }),
-      el('div', { class: 'fx-orb fx-orb-b' }),
-      el('div', { class: 'fx-floor-grid' }),
-    ];
+    const emailCard = makeContactCard(
+      iconMail(34),
+      t(lang, 'contactEmailTitle'),
+      t(lang, 'contactEmailDesc'),
+      el('a', { href: `mailto:${CONFIG.SUPPORT_EMAIL}`, class: 'km-btn km-btn-primary' }, [
+        el('span', {}, [t(lang, 'contactEmailBtn')]),
+      ])
+    );
 
-    if (CONFIG.FX_VIDEO_ENABLED) {
-      const heroVideo = el('video', {
-        class: 'fx-hero-video fx-auto-vid',
-        muted: true,
-        loop: true,
-        playsinline: true,
-        preload: 'none',
-        poster: './assets/hero-poster.svg',
-        'data-src-portrait-webm': './assets/hero-portrait.webm',
-        'data-src-portrait-mp4': './assets/hero-portrait.mp4',
-        'data-src-landscape-webm': './assets/hero-landscape.webm',
-        'data-src-landscape-mp4': './assets/hero-landscape.mp4',
-      });
-      heroBackChildren.unshift(
-        el('div', { class: 'fx-hero-video-layer' }, [
-          heroVideo,
-          el('div', { class: 'fx-hero-video-scrim' }),
-        ])
-      );
-    }
-
-    const heroBack = el('div', { class: 'fx-hero-back', 'aria-hidden': 'true' }, heroBackChildren);
-
-    const clayCluster = el(
-      'div',
-      { class: 'fx-clay-cluster', 'aria-hidden': 'true' },
-      (
-        [
-          'fx-clay-wrench',
-          'fx-clay-tap',
-          'fx-clay-bulb',
-          'fx-clay-plug',
-          'fx-clay-bolt',
-        ] as const
-      ).map((symId) =>
-        el('div', { class: 'fx-clay-item' }, [
-          clayIconUse(symId),
-          el('span', { class: 'fx-contact-shadow' }),
-        ])
+    const waCard = makeContactCard(
+      iconWhatsApp(30),
+      t(lang, 'contactWaTitle'),
+      t(lang, 'contactWaDesc'),
+      el(
+        'a',
+        {
+          href: buildWhatsAppHref(),
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          referrerpolicy: 'no-referrer',
+          class: 'km-btn km-btn-primary',
+        },
+        [iconWhatsApp(15), el('span', {}, [t(lang, 'contactWaBtn')])]
       )
     );
 
-    const heroVisual = el('div', { class: 'fx-hero-mid w-full' }, [
-      el('div', { class: 'km-hero-stage' }, [
-        el('div', { class: 'km-hero-3d-frame' }, [
-          el('div', { class: 'flex flex-wrap items-center justify-between gap-2 mb-2 px-1' }, [
-            el('div', { class: 'flex items-center gap-2 min-w-0' }, [
-              createLogoImg(26),
-              el('span', { class: 'font-semibold text-sm truncate' }, [t(lang, 'appName')]),
-            ]),
-            el('span', { class: 'text-xs font-medium shrink-0', style: 'color: var(--text-secondary);' }, [
-              CONFIG.SERVICE_AREA,
-            ]),
-          ]),
-          hero3dSceneSvg(),
+    return el(
+      'section',
+      {
+        class: `km-module-view${animate ? ' km-module-enter' : ''}`,
+        'aria-labelledby': 'page-heading',
+      },
+      [
+        renderAppHeader(false),
+        el('div', { class: 'km-section-content' }, [
+          titleWrap,
+          el('div', { class: 'km-contact-stack km-scroll-inner' }, [callCard, emailCard, waCard]),
         ]),
-      ]),
-      clayCluster,
-    ]);
-
-    const weCallYouChip = el(
-      'a',
-      { href: '#contact-section', class: 'km-hero-chip-btn' },
-      [t(lang, 'chipWeCallYou')]
+      ]
     );
-    weCallYouChip.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      setActiveNavRoute('contact');
-      scrollToLandingSection('contact', 'smooth');
-    });
+  }
 
-    const heroChips = el('div', { class: 'km-hero-chips', role: 'group', 'aria-label': t(lang, 'servicesHeading') }, [
-      el('a', { href: '#/book/plumbing', class: 'km-hero-chip-btn' }, [t(lang, 'chipPlumbing')]),
-      el('a', { href: '#/book/electrical', class: 'km-hero-chip-btn' }, [t(lang, 'chipElectrical')]),
-      weCallYouChip,
+  /* ============================================================================
+   * SECTION 3: ABOUT (2 Combined Segments + Legal modal sheet)
+   * ============================================================================ */
+  function buildAboutView(animate: boolean): HTMLElement {
+    const lang = state.lang;
+
+    const titleWrap = el('div', { class: 'km-section-divider-title' }, [
+      el('h1', { id: 'page-heading', tabindex: '-1', class: 'text-lg sm:text-xl font-bold' }, [
+        t(lang, 'aboutTitle'),
+      ]),
     ]);
 
-    const hero = el('section', { class: 'km-container pt-4 pb-3 sm:pt-7 sm:pb-5 lg:pt-9 lg:pb-6' }, [
-      el('div', { class: 'km-card km-hero-card fx-hero-wrap fx-spotlight' }, [
-        heroBack,
-        el('div', { class: 'fx-hero-content grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6 lg:gap-9 items-center' }, [
-          el('div', { class: 'md:col-span-7 min-w-0 flex flex-col' }, [
-            el('p', { class: 'text-sm sm:text-base font-medium mb-1.5', style: 'color: var(--text-secondary);' }, [
-              t(lang, 'heroAreaNote'),
-            ]),
-            el('h1', { id: 'page-heading', tabindex: '-1', class: 'km-hero-title' }, [
-              t(lang, 'heroHeadline'),
-            ]),
-            el('p', { class: 'mt-2.5 sm:mt-3 text-base sm:text-lg font-semibold km-hero-accent' }, [
-              `${t(lang, 'heroShortTap')} ${t(lang, 'heroShortSorted')}`,
-            ]),
-            el('p', { class: 'mt-1.5 sm:mt-2 text-sm sm:text-base lg:text-lg max-w-2xl', style: 'color: var(--text-secondary);' }, [
-              t(lang, 'heroSubtitle'),
-            ]),
-            heroChips,
-            el('div', { class: 'mt-5 sm:mt-6 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3' }, [
-              ctaBtn,
-              quickPlumbingBtn,
-            ]),
+    const tabs: Array<{ id: AboutTab; label: string }> = [
+      { id: 'aboutMission', label: t(lang, 'aboutTabOverviewMission') },
+      { id: 'whyLegal', label: t(lang, 'aboutTabWhyLegal') },
+    ];
+
+    const tabBar = el(
+      'div',
+      { class: 'km-segmented-tabs', role: 'tablist', 'aria-label': t(lang, 'aboutTitle') },
+      tabs.map((tab) => {
+        const b = el(
+          'button',
+          {
+            type: 'button',
+            role: 'tab',
+            class: 'km-seg-tab',
+            'aria-selected': state.aboutTab === tab.id ? 'true' : 'false',
+          },
+          [tab.label]
+        );
+        b.addEventListener('click', () => {
+          if (state.aboutTab !== tab.id) {
+            state.aboutTab = tab.id;
+            render(false);
+          }
+        });
+        return b;
+      })
+    );
+
+    let panelStack: HTMLElement;
+
+    if (state.aboutTab === 'aboutMission') {
+      const overviewCard = el('article', { class: 'km-card km-split-card km-about-card', style: 'align-items: start;' }, [
+        el('div', { class: 'km-split-icon-col' }, [iconInfo(32)]),
+        el('div', { class: 'flex flex-col gap-1 min-w-0' }, [
+          el('h2', { class: 'text-sm sm:text-base font-bold' }, [t(lang, 'aboutUsCardTitle')]),
+          el('p', { class: 'text-xs sm:text-sm leading-snug', style: 'color: var(--text-secondary);' }, [
+            t(lang, 'aboutPlatformDesc'),
           ]),
-          el('div', { class: 'md:col-span-5 min-w-0 flex flex-col items-center justify-center' }, [heroVisual]),
-        ]),
-      ]),
-    ]);
-
-    // E6: Subtle Marquee Strip
-    const marqueeSection = el('section', { class: 'km-container pb-4', 'aria-hidden': 'true' }, [
-      el('div', { class: 'fx-marquee-wrap fx-observe-anim' }, [
-        el('div', { class: 'fx-marquee-track' }, [
-          el('span', { class: 'fx-marquee-item' }, [t(lang, 'marqueeText')]),
-          el('span', { class: 'fx-marquee-item fx-marquee-dup' }, [t(lang, 'marqueeText')]),
-        ]),
-      ]),
-    ]);
-
-    // Services section (E2 3D service cards)
-    const cardsGrid = el('div', { class: 'fx-cards-perspective grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 mt-4 items-stretch' });
-    SERVICES.forEach((svc) => {
-      const mediaBox = el('div', {
-        class: 'w-full km-service-media',
-      });
-      mediaBox.appendChild(serviceSimpleIconSvg(svc.id));
-
-      const selectLink = el(
-        'a',
-        { href: `#/book/${svc.id}`, class: 'km-btn km-btn-primary w-full mt-5' },
-        [t(lang, 'selectServiceBtn'), iconArrowRight(18)]
-      );
-
-      const card = el(
-        'article',
-        {
-          class: 'km-card km-interactive-card fx-card-3d fx-spotlight fx-reveal flex flex-col justify-between',
-        },
-        [
-          mediaBox,
-          el('div', { class: 'fx-card-flat p-5 sm:p-6 flex-1 flex flex-col justify-between' }, [
-            el('div', {}, [
-              el('h3', { class: 'text-xl sm:text-2xl font-semibold' }, [svc.name[lang]]),
-              el('p', { class: 'mt-2 text-base sm:text-lg', style: 'color: var(--text-secondary);' }, [
-                svc.description[lang],
-              ]),
-            ]),
-            selectLink,
+          el('p', { class: 'text-xs font-semibold pt-0.5', style: 'color: var(--text-primary);' }, [
+            t(lang, 'aboutServingNote'),
           ]),
-        ]
-      );
-
-      cardsGrid.appendChild(card);
-    });
-
-    const servicesSection = el('section', { id: 'services', class: 'km-container km-scroll-section py-5 sm:py-6' }, [
-      el('div', { class: 'km-section-divider-title mb-2' }, [
-        el('h2', { class: 'text-2xl sm:text-3xl font-semibold text-center' }, [
-          t(lang, 'servicesHeading'),
         ]),
-      ]),
-      el('p', { class: 'mt-1 text-base sm:text-lg text-center max-w-2xl mx-auto', style: 'color: var(--text-secondary);' }, [
-        t(lang, 'servicesSubheading'),
-      ]),
-      cardsGrid,
-    ]);
-
-    // V2: Portrait 9:16 Explainer Card (hidden cleanly until FX_EXPLAINER_SRC is set)
-    let explainerSection: HTMLElement | null = null;
-    if (CONFIG.FX_EXPLAINER_SRC.trim() !== '') {
-      const expVid = el(
-        'video',
-        {
-          class: 'w-full h-full object-cover block',
-          poster: './assets/explainer-poster.svg',
-          preload: 'none',
-          playsinline: true,
-          controls: true,
-          width: 360,
-          height: 640,
-        },
-        [
-          el('source', { src: CONFIG.FX_EXPLAINER_SRC }),
-          el('track', { kind: 'captions', srclang: 'en', label: 'English' }),
-          el('track', { kind: 'captions', srclang: 'ta', label: 'தமிழ்' }),
-        ]
-      );
-      explainerSection = el('section', { class: 'km-container py-5 fx-below-fold fx-reveal' }, [
-        el('h2', { class: 'text-2xl sm:text-3xl font-semibold mb-4 text-center' }, [
-          t(lang, 'explainerHeading'),
-        ]),
-        el('div', { class: 'fx-explainer-wrap' }, [expVid]),
       ]);
+
+      const missionCard = el('article', { class: 'km-card km-split-card km-about-card', style: 'align-items: start;' }, [
+        el('div', { class: 'km-split-icon-col' }, [iconTarget(34)]),
+        el('div', { class: 'flex flex-col gap-1 min-w-0' }, [
+          el('h2', { class: 'text-sm sm:text-base font-bold' }, [t(lang, 'aboutMissionTitle')]),
+          el('p', { class: 'text-xs sm:text-sm leading-snug', style: 'color: var(--text-secondary);' }, [
+            t(lang, 'aboutMissionBody'),
+          ]),
+        ]),
+      ]);
+
+      panelStack = el('div', { class: 'km-about-combo-stack' }, [overviewCard, missionCard]);
+    } else {
+      const bullets = (['aboutWhy1', 'aboutWhy2', 'aboutWhy3', 'aboutWhy4'] as const).map((k) =>
+        el('li', { class: 'flex items-start gap-1.5 text-xs sm:text-sm leading-snug' }, [
+          el('span', { class: 'shrink-0 mt-0.5', style: 'color: var(--gold-copper);' }, [
+            iconCheckCircle(15),
+          ]),
+          el('span', { style: 'color: var(--text-primary);' }, [t(lang, k) as string]),
+        ])
+      );
+      const whyCard = el('article', { class: 'km-card km-split-card km-about-card', style: 'align-items: start;' }, [
+        el('div', { class: 'km-split-icon-col' }, [iconCheckCircle(32)]),
+        el('div', { class: 'flex flex-col gap-1.5 min-w-0' }, [
+          el('h2', { class: 'text-sm sm:text-base font-bold' }, [t(lang, 'aboutWhyTitle')]),
+          el('ul', { class: 'space-y-1 list-none p-0 m-0' }, bullets),
+        ]),
+      ]);
+
+      const makeLegalRow = (doc: LegalDocType, label: string) => {
+        const row = el('button', { type: 'button', class: 'km-legal-row-btn' }, [
+          el('span', { class: 'truncate' }, [label]),
+          iconChevronRight(16),
+        ]);
+        row.addEventListener('click', () => {
+          state.activeLegalModal = doc;
+          render(false);
+        });
+        return row;
+      };
+
+      const legalCard = el('article', { class: 'km-card km-split-card km-about-card', style: 'align-items: start;' }, [
+        el('div', { class: 'km-split-icon-col' }, [iconDocumentSeal(32)]),
+        el('div', { class: 'flex flex-col gap-1.5 min-w-0' }, [
+          el('h2', { class: 'text-sm sm:text-base font-bold' }, [t(lang, 'aboutLegalTitle')]),
+          makeLegalRow('terms', t(lang, 'footerTerms')),
+          makeLegalRow('privacy', t(lang, 'footerPrivacy')),
+          makeLegalRow('refund', t(lang, 'footerRefund')),
+        ]),
+      ]);
+
+      panelStack = el('div', { class: 'km-about-combo-stack' }, [whyCard, legalCard]);
     }
 
-    // Hardcoded Non-Interactive Vaniyambadi Service Area Map (zero API-key dependency; works on GitHub Pages & offline)
-    const staticMapFrame = el('div', { class: 'km-static-map-frame' }, [
-      vaniyambadiStaticMapSvg(lang),
-    ]);
+    return el(
+      'section',
+      {
+        class: `km-module-view${animate ? ' km-module-enter' : ''}`,
+        'aria-labelledby': 'page-heading',
+      },
+      [
+        renderAppHeader(false),
+        el('div', { class: 'km-section-content' }, [
+          titleWrap,
+          tabBar,
+          el('div', { class: 'km-about-panel km-scroll-inner' }, [panelStack]),
+        ]),
+      ]
+    );
+  }
 
-    const bookPinPlumbingBtn = el(
+  /* ============================================================================
+   * OVERLAY: SERVICE AREA MAP SHEET (Triggered cleanly from Home)
+   * ============================================================================ */
+  function buildServiceAreaOverlay(): HTMLElement {
+    const lang = state.lang;
+    const closeBtn = el(
       'button',
-      { type: 'button', class: 'km-btn km-btn-primary w-full sm:w-auto', style: 'min-height: 46px; padding: 9px 16px;' },
+      { type: 'button', class: 'km-icon-btn', 'aria-label': t(lang, 'installGuideClose') },
+      [iconClose(18)]
+    );
+    closeBtn.addEventListener('click', () => {
+      state.showMapModal = false;
+      render(false);
+    });
+
+    const bookFromArea = (serviceId: 'plumbing' | 'electrical') => {
+      const current = loadDraft();
+      current.city = CONFIG.SERVICE_AREA;
+      saveDraft(current);
+      state.showMapModal = false;
+      navigate(`#/book/${serviceId}`);
+    };
+
+    const bookPlumbingBtn = el(
+      'button',
+      { type: 'button', class: 'km-btn km-btn-primary w-full' },
       [t(lang, 'mapBookPlumbing')]
     );
-    const bookPinElectricalBtn = el(
+    bookPlumbingBtn.addEventListener('click', () => bookFromArea('plumbing'));
+
+    const bookElectricalBtn = el(
       'button',
-      { type: 'button', class: 'km-btn km-btn-secondary w-full sm:w-auto', style: 'min-height: 46px; padding: 9px 16px;' },
+      { type: 'button', class: 'km-btn km-btn-secondary w-full' },
       [t(lang, 'mapBookElectrical')]
     );
+    bookElectricalBtn.addEventListener('click', () => bookFromArea('electrical'));
+
     const openExternalMapsBtn = el(
       'a',
       {
@@ -1509,137 +1257,153 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         target: '_blank',
         rel: 'noopener noreferrer',
         referrerpolicy: 'no-referrer',
-        class: 'km-btn km-btn-secondary w-full sm:w-auto',
-        style: 'min-height: 46px; padding: 9px 14px;',
+        class: 'km-btn km-btn-secondary w-full',
       },
       [el('span', {}, [t(lang, 'mapOpenExternal')]), iconExternalLink(16)]
     );
 
-    const bookFromArea = (serviceId: 'plumbing' | 'electrical') => {
-      const current = loadDraft();
-      current.city = CONFIG.SERVICE_AREA;
-      saveDraft(current);
-      navigate(`#/book/${serviceId}`);
-    };
-
-    bookPinPlumbingBtn.addEventListener('click', () => bookFromArea('plumbing'));
-    bookPinElectricalBtn.addEventListener('click', () => bookFromArea('electrical'));
-
-    const mapSelectionBar = el(
+    return el(
       'div',
       {
-        class: 'mt-4 p-4 rounded-xl flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5',
-        style: 'background-color: var(--bg-surface-subtle); border: 1px solid var(--border-color);',
+        class: 'km-overlay-view',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-labelledby': 'km-map-modal-title',
       },
       [
-        el('div', {}, [
-          el('p', { class: 'text-xs font-semibold', style: 'color: var(--text-secondary);' }, [
-            t(lang, 'mapSelectedArea'),
-          ]),
-          el('p', { class: 'font-semibold text-base' }, [t(lang, 'footerServiceAreaValue')]),
-          el('p', { class: 'text-sm mt-0.5', style: 'color: var(--text-secondary);' }, [
-            t(lang, 'mapAreaRadiusNote', { km: CONFIG.SERVICE_AREA_RADIUS_KM }),
-          ]),
-        ]),
-        el('div', { class: 'flex flex-col sm:flex-row flex-wrap gap-2.5 shrink-0' }, [
-          bookPinPlumbingBtn,
-          bookPinElectricalBtn,
-          openExternalMapsBtn,
-        ]),
-      ]
-    );
-
-    const mapSection = el(
-      'section',
-      { id: 'service-area-map', class: 'km-container py-5 sm:py-6 fx-below-fold fx-reveal' },
-      [
-        el('div', { class: 'km-card p-5 sm:p-7' }, [
-          el('div', { class: 'flex items-center gap-2.5' }, [
-            iconMapPin(24),
-            el('h2', { class: 'text-xl sm:text-3xl font-semibold' }, [t(lang, 'mapHeading')]),
-          ]),
-          el('p', { class: 'mt-1.5 mb-4 text-base sm:text-lg', style: 'color: var(--text-secondary);' }, [
-            t(lang, 'mapSubheading', { km: CONFIG.SERVICE_AREA_RADIUS_KM }),
-          ]),
-          staticMapFrame,
-          mapSelectionBar,
-        ]),
-      ]
-    );
-
-    // E4: How it works (isometric 4-step path with flat text overlay)
-    const steps: Array<{ num: string; title: keyof TranslationDict; desc: keyof TranslationDict }> = [
-      { num: '01', title: 'step1Title', desc: 'step1Desc' },
-      { num: '02', title: 'step2Title', desc: 'step2Desc' },
-      { num: '03', title: 'step3Title', desc: 'step3Desc' },
-      { num: '04', title: 'step4Title', desc: 'step4Desc' },
-    ];
-    const stepsGrid = el('ol', {
-      class: 'fx-iso-grid grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5 list-none p-0 m-0',
-    });
-    steps.forEach((step) => {
-      stepsGrid.appendChild(
-        el('li', { class: 'km-card km-interactive-card fx-iso-tile fx-reveal p-5 sm:p-6' }, [
-          el('span', { class: 'fx-iso-plate', 'aria-hidden': 'true' }),
-          el('div', { class: 'fx-iso-overlay flex items-start gap-4' }, [
-            el('span', { class: 'km-step-medallion tabular-nums', 'aria-hidden': 'true' }, [step.num]),
-            el('div', {}, [
-              el('p', { class: 'font-semibold text-lg' }, [t(lang, step.title) as string]),
-              el('p', { class: 'mt-1.5 text-base', style: 'color: var(--text-secondary);' }, [
-                t(lang, step.desc) as string,
-              ]),
+        el('div', { class: 'km-wizard-topbar' }, [
+          el('div', { class: 'flex items-center gap-2 min-w-0' }, [
+            iconMapPin(20),
+            el('h2', { id: 'km-map-modal-title', class: 'text-base sm:text-lg font-bold truncate' }, [
+              t(lang, 'mapHeading'),
             ]),
           ]),
-        ])
-      );
-    });
-
-    const howSection = el('section', { class: 'km-container py-6 fx-below-fold' }, [
-      el('h2', { class: 'text-2xl sm:text-3xl font-semibold' }, [t(lang, 'howItWorksHeading')]),
-      stepsGrid,
-    ]);
-
-    // Trust strip
-    const trustKeys: Array<keyof TranslationDict> = ['trust1', 'trust2', 'trust3', 'trust4'];
-    const trustGrid = el('ul', { class: 'grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5 list-none p-0 m-0' });
-    trustKeys.forEach((key) => {
-      trustGrid.appendChild(
-        el('li', { class: 'flex items-start gap-3 text-base sm:text-lg' }, [
-          el('span', { class: 'shrink-0 mt-1', style: 'color: var(--text-primary);' }, [
-            iconCheckCircle(22),
+          closeBtn,
+        ]),
+        el('div', { class: 'km-wizard-body km-scroll-inner flex flex-col gap-3.5' }, [
+          el('p', { class: 'text-sm', style: 'color: var(--text-secondary);' }, [
+            t(lang, 'mapSubheading', { km: CONFIG.SERVICE_AREA_RADIUS_KM }),
           ]),
-          el('span', {}, [t(lang, key) as string]),
-        ])
-      );
-    });
-
-    const trustSection = el('section', { class: 'km-container py-4 fx-below-fold fx-reveal' }, [
-      el('div', { class: 'km-card p-6 sm:p-8' }, [
-        el('h2', { class: 'text-xl sm:text-2xl font-semibold' }, [t(lang, 'trustHeading')]),
-        trustGrid,
-      ]),
-    ]);
-
-    const homeSection = el('div', { id: 'home-section', class: 'km-scroll-section' }, [
-      hero,
-      marqueeSection,
-      servicesSection,
-      explainerSection,
-      mapSection,
-      howSection,
-      trustSection,
-    ]);
-
-    main.appendChild(homeSection);
-    main.appendChild(buildAboutSection());
-    main.appendChild(buildContactSection());
+          el('div', { class: 'km-static-map-frame' }, [vaniyambadiStaticMapSvg(lang)]),
+          el('div', { class: 'km-card p-3.5 text-sm' }, [
+            el('p', { class: 'font-bold' }, [t(lang, 'footerServiceAreaValue')]),
+            el('p', { class: 'text-xs mt-0.5', style: 'color: var(--text-secondary);' }, [
+              t(lang, 'mapAreaRadiusNote', { km: CONFIG.SERVICE_AREA_RADIUS_KM }),
+            ]),
+          ]),
+          el('div', { class: 'flex flex-col gap-2.5' }, [
+            bookPlumbingBtn,
+            bookElectricalBtn,
+            openExternalMapsBtn,
+          ]),
+        ]),
+      ]
+    );
   }
 
-  function renderBookingForm(main: HTMLElement, svc: ServiceDefinition): void {
+  /* ============================================================================
+   * OVERLAY: LEGAL MODAL (Terms, Privacy, Refund & Cancellation)
+   * ============================================================================ */
+  function buildLegalOverlay(doc: LegalDocType, isStandaloneHashRoute: boolean): HTMLElement {
+    const lang = state.lang;
+    const title = t(
+      lang,
+      doc === 'privacy' ? 'privacyTitle' : doc === 'terms' ? 'termsTitle' : 'refundTitle'
+    );
+    const intro = t(
+      lang,
+      doc === 'privacy' ? 'privacyIntro' : doc === 'terms' ? 'termsIntro' : 'refundIntro'
+    );
+    const sections = t(
+      lang,
+      doc === 'privacy'
+        ? 'privacySections'
+        : doc === 'terms'
+        ? 'termsSections'
+        : 'refundSections'
+    ) as readonly { heading: string; body: string }[];
+
+    const closeBtn = el(
+      'button',
+      { type: 'button', class: 'km-icon-btn', 'aria-label': t(lang, 'installGuideClose') },
+      [iconClose(18)]
+    );
+    closeBtn.addEventListener('click', () => {
+      state.activeLegalModal = null;
+      if (isStandaloneHashRoute) {
+        switchSection('about');
+      } else {
+        render(false);
+      }
+    });
+
+    const contentNodes: HTMLElement[] = [];
+    if (CONFIG.SHOW_DRAFT_LEGAL_BANNER) {
+      contentNodes.push(
+        el(
+          'div',
+          {
+            class: 'p-3 rounded-xl text-xs font-semibold',
+            role: 'note',
+            style: 'background-color: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border);',
+          },
+          [t(lang, 'draftBanner')]
+        )
+      );
+    }
+
+    contentNodes.push(
+      el('p', { class: 'text-sm', style: 'color: var(--text-secondary);' }, [intro])
+    );
+
+    sections.forEach((sec) => {
+      const renderedBody = sec.body
+        .replaceAll('{photoDays}', String(CONFIG.RETENTION_PHOTO_DAYS))
+        .replaceAll('{dataDays}', String(CONFIG.RETENTION_DATA_DAYS))
+        .replaceAll('{grievanceName}', lang === 'ta' ? CONFIG.GRIEVANCE.nameTa : CONFIG.GRIEVANCE.nameEn)
+        .replaceAll('{grievanceContact}', lang === 'ta' ? CONFIG.GRIEVANCE.contactTa : CONFIG.GRIEVANCE.contactEn);
+
+      contentNodes.push(
+        el('section', { class: 'km-card p-4' }, [
+          el('h3', { class: 'text-base font-bold' }, [sec.heading]),
+          el('p', { class: 'mt-1.5 text-sm leading-relaxed', style: 'color: var(--text-secondary);' }, [
+            renderedBody,
+          ]),
+        ])
+      );
+    });
+
+    return el(
+      'div',
+      {
+        class: 'km-overlay-view',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-labelledby': 'km-legal-modal-title',
+      },
+      [
+        el('div', { class: 'km-wizard-topbar' }, [
+          el('h2', { id: 'km-legal-modal-title', class: 'text-base sm:text-lg font-bold truncate' }, [
+            title,
+          ]),
+          closeBtn,
+        ]),
+        el('div', { class: 'km-wizard-body km-scroll-inner flex flex-col gap-3' }, contentNodes),
+      ]
+    );
+  }
+
+  /* ============================================================================
+   * OVERLAY: 5-STEP BOOKING WIZARD (#/book/:service)
+   * Preserves ALL existing fields, validation, photo compression, location picker,
+   * Turnstile check, draft storage, and submitBookingRequest API flow.
+   * ============================================================================ */
+  function buildBookingWizardOverlay(svc: ServiceDefinition): HTMLElement {
     const lang = state.lang;
     const draft = loadDraft();
     const idempotencyKey = getOrCreateIdempotencyKey();
     let formState: BookingFormState = 'idle';
+    let currentStep = 1;
     let consent = false;
     let photos: CompressedPhoto[] = [];
     let errors: ErrorKeyMap = {};
@@ -1655,19 +1419,31 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       locateMe: () => Promise<'ok' | 'denied' | 'timeout' | 'unsupported'>;
       searchPlace?: (query: string) => Promise<void>;
     } | null = null;
-    let pickerObserver: IntersectionObserver | null = null;
+    let pickerMounted = false;
 
     const minDate = getIstDateString(0);
     const maxDate = getIstDateString(CONFIG.MAX_DAYS_AHEAD);
 
-    const container = el('div', { class: 'km-container-form pt-6 pb-24 sm:pb-10' });
+    const STEP_FIELDS: Record<number, readonly BookingFieldId[]> = {
+      1: ['fullName', 'mobile', 'altMobile'],
+      2: ['problem'],
+      3: ['house', 'street', 'area', 'city', 'landmark', 'mapsLink', 'location'],
+      4: ['date', 'slot', 'notes'],
+      5: ['consent'],
+    };
+
+    const closeBtn = el(
+      'button',
+      { type: 'button', class: 'km-icon-btn', 'aria-label': t(lang, 'wizardCloseAria') },
+      [iconClose(18)]
+    );
+    closeBtn.addEventListener('click', () => navigate('#/'));
 
     const clearDraftBtn = el(
       'button',
       {
         type: 'button',
-        class: 'km-btn km-btn-secondary',
-        style: 'min-height: 44px; padding: 8px 14px; font-size: 0.9rem;',
+        class: 'km-ctrl-chip',
       },
       [t(lang, 'clearFormBtn')]
     );
@@ -1678,76 +1454,25 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       render(false);
     });
 
-    // Locked service chip with Clear & Change actions
-    const lockedChip = el('div', { class: 'km-card p-4 sm:p-5 mb-5 flex flex-wrap items-center justify-between gap-3' }, [
-      el('div', { class: 'min-w-0' }, [
-        el('p', { class: 'text-sm font-medium', style: 'color: var(--text-secondary);' }, [
-          t(lang, 'selectedServiceLabel'),
-        ]),
-        el('p', { class: 'text-xl font-semibold mt-0.5' }, [svc.name[lang]]),
-      ]),
-      el('div', { class: 'flex items-center gap-2 shrink-0' }, [
-        clearDraftBtn,
-        el(
-          'a',
-          {
-            href: '#/',
-            class: 'km-btn km-btn-secondary',
-            style: 'min-height: 44px; padding: 8px 16px; font-size: 0.9375rem;',
-          },
-          [t(lang, 'changeServiceLink')]
-        ),
-      ]),
+    const stepIndicatorEl = el('span', { class: 'text-xs font-bold tabular-nums', style: 'color: var(--text-secondary);' }, [
+      t(lang, 'wizardStepOf', { current: currentStep, total: 5 }),
     ]);
 
-    const heading = el('h1', { id: 'page-heading', tabindex: '-1', class: 'text-2xl sm:text-3xl font-semibold' }, [
-      t(lang, 'bookPageTitle'),
-    ]);
-    const subtitle = el('p', { class: 'mt-2 mb-4 text-base sm:text-lg', style: 'color: var(--text-secondary);' }, [
-      t(lang, 'bookSubtitle'),
-    ]);
-
-    // E8: 5 3D pill steps that light up as sections are completed
-    const pillKeys: Array<keyof TranslationDict> = [
-      'pillStep1',
-      'pillStep2',
-      'pillStep3',
-      'pillStep4',
-      'pillStep5',
-    ];
-    const progressSegs = pillKeys.map((k) =>
-      el('div', { class: 'fx-pill-step', 'data-active': 'false' }, [t(lang, k) as string])
-    );
-    const progressRail = el('div', { class: 'fx-pill-steps', 'aria-hidden': 'true' }, progressSegs);
-    const updateProgressRail = () => {
-      const s1Done = draft.fullName.trim().length >= 2 && Boolean(normalizeIndianMobile(draft.mobile));
-      const s2Done = draft.problem.trim().length >= 10;
-      const s3Done =
-        draft.house.trim().length >= 1 &&
-        draft.street.trim().length >= 2 &&
-        draft.area.trim().length >= 2 &&
-        draft.city.trim().length >= 2;
-      const s4Done = Boolean(draft.date) && Boolean(draft.slot);
-      const s5Done = consent;
-      const flags = [s1Done, s2Done, s3Done, s4Done, s5Done];
-      flags.forEach((done, idx) => {
-        progressSegs[idx].setAttribute('data-active', done ? 'true' : 'false');
-      });
-    };
+    const stepBars = [1, 2, 3, 4, 5].map(() => el('div', { class: 'km-wizard-step-bar', 'data-state': 'idle' }));
+    const progressTrack = el('div', { class: 'km-wizard-steps', 'aria-hidden': 'true' }, stepBars);
 
     const errorSummary = el('div', {
       id: 'km-error-summary',
       role: 'alert',
       'aria-live': 'assertive',
-      class: 'hidden mb-5 p-4 rounded-xl',
+      class: 'hidden mb-3 p-3 rounded-xl text-sm',
       style: 'background-color: var(--error-bg); color: var(--error-text); border: 1px solid var(--error-border);',
     });
 
     const apiBannerSlot = el('div', { id: 'km-api-banner', 'aria-live': 'polite' });
+    const wizardScrollBody = el('div', { class: 'km-wizard-body km-scroll-inner' });
 
-    const form = el('form', { novalidate: true, class: 'flex flex-col gap-6' });
-
-    // Honeypot (off-screen)
+    const form = el('form', { novalidate: true, class: 'flex flex-col' });
     const honeypotInput = el('input', {
       type: 'text',
       name: 'website',
@@ -1759,7 +1484,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     });
     form.appendChild(honeypotInput);
 
-    // Helper to create field wrapper with live error updates & inline valid SVG check
     const fieldErrorNodes: Partial<Record<BookingFieldId, HTMLElement>> = {};
     const fieldInputNodes: Partial<Record<BookingFieldId, HTMLElement>> = {};
     const fieldCheckNodes: Partial<Record<BookingFieldId, HTMLElement>> = {};
@@ -1779,7 +1503,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       const checkBadge = el(
         'span',
         { class: 'fx-valid-check hidden', 'aria-hidden': 'true' },
-        [iconValidCheck(16)]
+        [iconValidCheck(15)]
       );
       fieldCheckNodes[id] = checkBadge;
 
@@ -1798,7 +1522,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       if (hintText) {
         hintEl = el('p', { id: `hint-${id}`, class: 'km-hint' }, [hintText]);
       }
-
       const errorEl = el('div', { id: `err-${id}`, class: 'km-error-msg hidden', role: 'alert' });
       fieldErrorNodes[id] = errorEl;
 
@@ -1814,7 +1537,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       const errNode = fieldErrorNodes[id];
       const inputNode = fieldInputNodes[id];
       const checkNode = fieldCheckNodes[id];
-      const wrapperNode = fieldWrapperNodes[id];
 
       if (errNode) {
         errNode.replaceChildren();
@@ -1823,15 +1545,9 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
             days: CONFIG.MAX_DAYS_AHEAD,
             max: CONFIG.MAX_PHOTOS,
           }) as string;
-          errNode.appendChild(iconAlertTriangle(16));
+          errNode.appendChild(iconAlertTriangle(15));
           errNode.appendChild(el('span', {}, [msg]));
           errNode.classList.remove('hidden');
-          if (wrapperNode) {
-            wrapperNode.classList.remove('fx-shake');
-            void wrapperNode.offsetWidth;
-            wrapperNode.classList.add('fx-shake');
-            setTimeout(() => wrapperNode.classList.remove('fx-shake'), 280);
-          }
         } else {
           errNode.classList.add('hidden');
         }
@@ -1848,60 +1564,40 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       }
 
       if (inputNode) {
-        if (errKey) {
-          inputNode.setAttribute('aria-invalid', 'true');
-        } else {
-          inputNode.removeAttribute('aria-invalid');
-        }
+        if (errKey) inputNode.setAttribute('aria-invalid', 'true');
+        else inputNode.removeAttribute('aria-invalid');
       }
     }
 
-    function renderErrorSummary(): void {
+    function renderErrorSummary(scopeFields?: readonly BookingFieldId[]): void {
       errorSummary.replaceChildren();
-      const failing = ORDERED_FIELDS.filter((f) => Boolean(errors[f]));
+      const targetFields = scopeFields || ORDERED_FIELDS;
+      const failing = targetFields.filter((f) => Boolean(errors[f]));
       if (failing.length === 0) {
         errorSummary.classList.add('hidden');
         return;
       }
       errorSummary.classList.remove('hidden');
       errorSummary.appendChild(
-        el('p', { class: 'font-semibold mb-2' }, [
+        el('p', { class: 'font-semibold mb-1.5' }, [
           t(lang, 'errSummaryTitle', { count: failing.length }),
         ])
       );
-      const list = el('ul', { class: 'list-disc pl-5 space-y-1 text-sm' });
+      const list = el('ul', { class: 'list-disc pl-5 space-y-1 text-xs' });
       failing.forEach((f) => {
         const msg = t(lang, errors[f] as keyof TranslationDict, {
           days: CONFIG.MAX_DAYS_AHEAD,
           max: CONFIG.MAX_PHOTOS,
         }) as string;
-        const jump = el(
-          'button',
-          {
-            type: 'button',
-            class: 'underline text-left bg-transparent border-0 p-0 cursor-pointer',
-            style: 'color: inherit; font-weight: 500;',
-          },
-          [msg]
-        );
-        jump.addEventListener('click', () => {
-          const target = fieldInputNodes[f];
-          if (target) {
-            target.focus();
-            target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
-        });
-        list.appendChild(el('li', {}, [jump]));
+        list.appendChild(el('li', {}, [msg]));
       });
       errorSummary.appendChild(list);
     }
 
-    /* ----- Section 1: Your Details ----- */
-    const sec1 = el('section', { class: 'km-card p-5 sm:p-6' }, [
-      el('h2', { class: 'text-xl font-semibold mb-4' }, [t(lang, 'section1Title')]),
+    /* ----- Step 1: Your Details ----- */
+    const sec1 = el('section', { class: 'km-card p-4' }, [
+      el('h2', { class: 'text-lg font-bold mb-3' }, [t(lang, 'section1Title')]),
     ]);
-
-    // fullName
     {
       const shell = createFieldShell('fullName', t(lang, 'fullNameLabel'), true, t(lang, 'fullNameHint'));
       const input = el('input', {
@@ -1909,7 +1605,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         type: 'text',
         class: 'km-input',
         autocomplete: 'name',
-        enterkeyhint: 'next',
         maxlength: 60,
         placeholder: t(lang, 'fullNamePlaceholder'),
         'aria-describedby': 'hint-fullName err-fullName',
@@ -1928,8 +1623,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       shell.wrapper.appendChild(shell.errorEl);
       sec1.appendChild(shell.wrapper);
     }
-
-    // mobile
     {
       const shell = createFieldShell('mobile', t(lang, 'mobileLabel'), true, t(lang, 'mobileHint'));
       const input = el('input', {
@@ -1938,7 +1631,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         inputmode: 'tel',
         class: 'km-input tabular-nums',
         autocomplete: 'tel',
-        enterkeyhint: 'next',
         maxlength: 16,
         placeholder: t(lang, 'mobilePlaceholder'),
         'aria-describedby': 'hint-mobile err-mobile',
@@ -1960,8 +1652,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       shell.wrapper.appendChild(shell.errorEl);
       sec1.appendChild(shell.wrapper);
     }
-
-    // altMobile
     {
       const shell = createFieldShell('altMobile', t(lang, 'altMobileLabel'), false, t(lang, 'altMobileHint'));
       const input = el('input', {
@@ -1970,7 +1660,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         inputmode: 'tel',
         class: 'km-input tabular-nums',
         autocomplete: 'tel',
-        enterkeyhint: 'next',
         maxlength: 16,
         placeholder: t(lang, 'altMobilePlaceholder'),
         'aria-describedby': 'hint-altMobile err-altMobile',
@@ -1989,14 +1678,11 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       shell.wrapper.appendChild(shell.errorEl);
       sec1.appendChild(shell.wrapper);
     }
-    form.appendChild(sec1);
 
-    /* ----- Section 2: Problem Details ----- */
-    const sec2 = el('section', { class: 'km-card p-5 sm:p-6' }, [
-      el('h2', { class: 'text-xl font-semibold mb-4' }, [t(lang, 'section2Title')]),
+    /* ----- Step 2: Problem Details + Photos ----- */
+    const sec2 = el('section', { class: 'km-card p-4' }, [
+      el('h2', { class: 'text-lg font-bold mb-3' }, [t(lang, 'section2Title')]),
     ]);
-
-    // urgent radio + notice
     const urgentNoticeBox = el(
       'div',
       {
@@ -2005,9 +1691,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       },
       [t(lang, 'urgentNotice')]
     );
-
     const dateInputRef: { node: HTMLInputElement | null } = { node: null };
-
     function setUrgentState(isUrgent: boolean): void {
       draft.urgent = isUrgent ? 'yes' : 'no';
       saveDraft(draft);
@@ -2024,15 +1708,13 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         urgentNoticeBox.classList.add('hidden');
       }
     }
-
-    const urgentField = el('fieldset', { class: 'km-field border-0 p-0 m-0 mb-5' });
+    const urgentField = el('fieldset', { class: 'km-field border-0 p-0 m-0 mb-4' });
     urgentField.appendChild(
       el('div', { class: 'km-label-row' }, [
         el('legend', { class: 'km-label p-0' }, [t(lang, 'urgentLabel')]),
         el('span', { class: 'km-req-tag' }, [t(lang, 'requiredTag')]),
       ])
     );
-
     const urgentRadioNo = el('input', {
       type: 'radio',
       name: 'urgent',
@@ -2045,27 +1727,24 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       value: 'yes',
       checked: draft.urgent === 'yes',
     });
-
     urgentRadioNo.addEventListener('change', () => {
       if (urgentRadioNo.checked) setUrgentState(false);
     });
     urgentRadioYes.addEventListener('change', () => {
       if (urgentRadioYes.checked) setUrgentState(true);
     });
-
     urgentField.appendChild(
-      el('div', { class: 'km-radio-grid grid-cols-1 sm:grid-cols-2' }, [
-        el('label', { class: 'km-radio-card' }, [urgentRadioNo, el('span', { class: 'font-medium' }, [t(lang, 'urgentNo')])]),
-        el('label', { class: 'km-radio-card' }, [urgentRadioYes, el('span', { class: 'font-medium' }, [t(lang, 'urgentYes')])]),
+      el('div', { class: 'km-radio-grid grid-cols-2' }, [
+        el('label', { class: 'km-radio-card' }, [urgentRadioNo, el('span', { class: 'text-sm font-medium' }, [t(lang, 'urgentNo')])]),
+        el('label', { class: 'km-radio-card' }, [urgentRadioYes, el('span', { class: 'text-sm font-medium' }, [t(lang, 'urgentYes')])]),
       ])
     );
     urgentField.appendChild(urgentNoticeBox);
     sec2.appendChild(urgentField);
 
-    // problem description + common problem chips + live counter
     {
       const shell = createFieldShell('problem', t(lang, 'problemLabel'), true);
-      const chipsLabel = el('p', { class: 'text-sm mt-1', style: 'color: var(--text-secondary);' }, [
+      const chipsLabel = el('p', { class: 'text-xs mt-0.5', style: 'color: var(--text-secondary);' }, [
         t(lang, 'problemChipsLabel'),
       ]);
       const chipList = el('div', { class: 'km-chip-list' });
@@ -2077,7 +1756,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         'aria-describedby': 'counter-problem err-problem',
       });
       problemTextarea.value = draft.problem;
-
       const counterEl = el('p', { id: 'counter-problem', class: 'km-hint tabular-nums' }, [
         t(lang, 'problemCounter', { count: draft.problem.length }),
       ]);
@@ -2096,7 +1774,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
           counterEl.textContent = t(lang, 'problemCounter', { count: draft.problem.length });
           saveDraft(draft);
           setFieldError('problem', validateField('problem', draft, consent));
-
           if (chip.markUrgent) {
             urgentRadioYes.checked = true;
             setUrgentState(true);
@@ -2114,7 +1791,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       problemTextarea.addEventListener('blur', () => {
         setFieldError('problem', validateField('problem', draft, consent));
       });
-
       fieldInputNodes.problem = problemTextarea;
       shell.wrapper.appendChild(chipsLabel);
       shell.wrapper.appendChild(chipList);
@@ -2124,7 +1800,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       sec2.appendChild(shell.wrapper);
     }
 
-    // photos picker (max 3)
     {
       const shell = createFieldShell(
         'photos',
@@ -2141,8 +1816,8 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       });
       const pickBtn = el(
         'button',
-        { type: 'button', class: 'km-btn km-btn-secondary w-full sm:w-auto' },
-        [iconCamera(20), el('span', {}, [t(lang, 'photosChooseBtn')])]
+        { type: 'button', class: 'km-btn km-btn-secondary w-full' },
+        [iconCamera(18), el('span', {}, [t(lang, 'photosChooseBtn')])]
       );
       pickBtn.addEventListener('click', () => fileInput.click());
 
@@ -2152,7 +1827,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       function showPhotoError(errMsg: string | null): void {
         photoStatusMsg.replaceChildren();
         if (errMsg) {
-          photoStatusMsg.appendChild(iconAlertTriangle(16));
+          photoStatusMsg.appendChild(iconAlertTriangle(15));
           photoStatusMsg.appendChild(el('span', {}, [errMsg]));
           photoStatusMsg.classList.remove('hidden');
         } else {
@@ -2179,7 +1854,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
               class: 'km-photo-remove',
               'aria-label': `${t(lang, 'photosRemoveAria')} ${idx + 1}`,
             },
-            [iconClose(16)]
+            [iconClose(14)]
           );
           removeBtn.addEventListener('click', () => {
             URL.revokeObjectURL(p.previewUrl);
@@ -2208,11 +1883,8 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
             photos.push(compressed);
           } catch (err) {
             const code = err instanceof Error ? err.message : '';
-            if (code === 'PHOTO_TOO_LARGE') {
-              showPhotoError(t(lang, 'errPhotoTooLarge'));
-            } else {
-              showPhotoError(t(lang, 'errPhotoDecode'));
-            }
+            if (code === 'PHOTO_TOO_LARGE') showPhotoError(t(lang, 'errPhotoTooLarge'));
+            else showPhotoError(t(lang, 'errPhotoDecode'));
           }
         }
         renderPhotos();
@@ -2225,11 +1897,10 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       shell.wrapper.appendChild(photoGrid);
       sec2.appendChild(shell.wrapper);
     }
-    form.appendChild(sec2);
 
-    /* ----- Section 3: Service Address ----- */
-    const sec3 = el('section', { class: 'km-card p-5 sm:p-6' }, [
-      el('h2', { class: 'text-xl font-semibold mb-4' }, [t(lang, 'section3Title')]),
+    /* ----- Step 3: Service Address + Location Picker ----- */
+    const sec3 = el('section', { class: 'km-card p-4' }, [
+      el('h2', { class: 'text-lg font-bold mb-3' }, [t(lang, 'section3Title')]),
     ]);
 
     function addTextField(
@@ -2253,7 +1924,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         type: id === 'mapsLink' ? 'url' : 'text',
         class: 'km-input',
         autocomplete: autocompleteAttr,
-        enterkeyhint: 'next',
         maxlength: maxLength,
         placeholder: t(lang, placeholderKey) as string,
         'aria-describedby': `${hintKey ? `hint-${id} ` : ''}err-${id}`,
@@ -2278,7 +1948,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     addTextField(sec3, 'street', 'streetLabel', 'streetPlaceholder', true, 80, 'address-line2');
     addTextField(sec3, 'area', 'areaLabel', 'areaPlaceholder', true, 80, 'address-level3');
 
-    // city with soft outside-Vaniyambadi note
     {
       const shell = createFieldShell('city', t(lang, 'cityLabel'), true);
       const cityInput = el('input', {
@@ -2286,7 +1955,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         type: 'text',
         class: 'km-input',
         autocomplete: 'address-level2',
-        enterkeyhint: 'next',
         maxlength: 60,
         'aria-describedby': 'err-city',
       });
@@ -2299,11 +1967,8 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       cityInput.addEventListener('input', () => {
         draft.city = cityInput.value;
         saveDraft(draft);
-        if (isCityOutsideServiceArea(cityInput.value)) {
-          softNote.classList.remove('hidden');
-        } else {
-          softNote.classList.add('hidden');
-        }
+        if (isCityOutsideServiceArea(cityInput.value)) softNote.classList.remove('hidden');
+        else softNote.classList.add('hidden');
       });
       cityInput.addEventListener('blur', () => {
         setFieldError('city', validateField('city', draft, consent));
@@ -2327,282 +1992,209 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       'mapsLinkHint'
     );
 
-    // Interactive Location Picker (optional pin + explicit tap geolocation)
-    {
-      const pickerCard = el(
-        'div',
-        {
-          class: 'mt-4 p-4 rounded-2xl',
-          style: 'background-color: var(--bg-surface-subtle); border: 1px solid var(--border-color);',
-        }
-      );
-
-      const pickerTitle = el('p', { class: 'font-semibold text-base' }, [t(lang, 'pickerHeading')]);
-      const pickerHint = el('p', { class: 'text-sm mt-1', style: 'color: var(--text-secondary);' }, [
-        t(lang, 'pickerHint'),
-      ]);
-
-      const locateBtn = el(
-        'button',
-        { type: 'button', class: 'km-btn km-btn-secondary w-full sm:w-auto', style: 'min-height: 48px;' },
-        [iconLocate(18), el('span', {}, [t(lang, 'pickerUseLocationBtn')])]
-      );
-      const clearPinBtn = el(
-        'button',
-        {
-          type: 'button',
-          class: `km-btn km-btn-secondary w-full sm:w-auto ${draft.lat !== null && draft.lng !== null ? '' : 'hidden'}`,
-          style: 'min-height: 48px;',
-        },
-        [iconClose(16), el('span', {}, [t(lang, 'pickerClearPinBtn')])]
-      );
-
-      const pickerCanvas = el('div', {
-        class: 'km-picker-canvas km-skeleton mt-3 flex items-center justify-center p-4 text-center',
-      }, [
-        el('p', { class: 'text-sm font-medium', style: 'color: var(--text-secondary);' }, [
-          t(lang, 'mapLoading'),
-        ]),
-      ]);
-      const pickerDebugSlot = el('div');
-
-      const pinCoordsText = el('p', {
-        class: `text-sm font-medium mt-2 tabular-nums ${draft.lat !== null && draft.lng !== null ? '' : 'hidden'}`,
+    const hasMapsKey = Boolean(getConfiguredMapsKey());
+    const pickerCard = el('div', {
+      class: 'mt-3 p-3.5 rounded-2xl',
+      style: 'background-color: var(--bg-surface-subtle); border: 1px solid var(--border-color);',
+    });
+    const locateBtn = el(
+      'button',
+      { type: 'button', class: 'km-btn km-btn-secondary w-full', style: 'min-height: 44px;' },
+      [iconLocate(16), el('span', {}, [t(lang, 'pickerUseLocationBtn')])]
+    );
+    const clearPinBtn = el(
+      'button',
+      {
+        type: 'button',
+        class: `km-btn km-btn-secondary w-full ${draft.lat !== null && draft.lng !== null ? '' : 'hidden'}`,
+        style: 'min-height: 44px;',
+      },
+      [iconClose(15), el('span', {}, [t(lang, 'pickerClearPinBtn')])]
+    );
+    const pickerCanvas = el('div', {
+      class: 'km-picker-canvas km-skeleton mt-3 flex items-center justify-center p-4 text-center',
+    }, [
+      el('p', { class: 'text-sm font-medium', style: 'color: var(--text-secondary);' }, [
+        t(lang, 'mapLoading'),
+      ]),
+    ]);
+    const pickerDebugSlot = el('div');
+    const pinCoordsText = el(
+      'p',
+      {
+        class: `text-xs font-semibold mt-2 tabular-nums ${draft.lat !== null && draft.lng !== null ? '' : 'hidden'}`,
         style: 'color: var(--success-text);',
-      }, [
+      },
+      [
         draft.lat !== null && draft.lng !== null
           ? t(lang, 'pickerPickedNote', { lat: draft.lat, lng: draft.lng })
           : '',
-      ]);
+      ]
+    );
+    const pickerWarnNote = el('div', { class: 'km-soft-note hidden', role: 'note' });
+    const pickerErrNote = el('div', { class: 'km-error-msg hidden', role: 'alert' });
 
-      const pickerWarnNote = el('div', {
-        class: 'km-soft-note hidden',
-        role: 'note',
-      });
-
-      const pickerErrNote = el('div', {
-        class: 'km-error-msg hidden',
-        role: 'alert',
-      });
-
-      const showGeoStatus = (msg: string | null) => {
-        pickerErrNote.replaceChildren();
-        if (msg) {
-          pickerErrNote.appendChild(iconAlertTriangle(16));
-          pickerErrNote.appendChild(el('span', {}, [msg]));
-          pickerErrNote.classList.remove('hidden');
-        } else {
-          pickerErrNote.classList.add('hidden');
-        }
-      };
-
-      const syncPickerUi = (res: PickerResult, userTriggered: boolean) => {
-        draft.lat = res.lat;
-        draft.lng = res.lng;
-
-        if (res.lat !== null && res.lng !== null) {
-          draft.mapsLink = res.mapsLink;
-          mapsLinkInput.value = res.mapsLink;
-          setFieldError('mapsLink', validateField('mapsLink', draft, consent));
-          setFieldError('location', validateField('location', draft, consent));
-          pinCoordsText.textContent = t(lang, 'pickerPickedNote', {
-            lat: res.lat,
-            lng: res.lng,
-          });
-          pinCoordsText.classList.remove('hidden');
-          clearPinBtn.classList.remove('hidden');
-        } else {
-          if (userTriggered && draft.mapsLink.startsWith('https://www.google.com/maps?q=')) {
-            draft.mapsLink = '';
-            mapsLinkInput.value = '';
-          }
-          setFieldError('location', null);
-          pinCoordsText.textContent = '';
-          pinCoordsText.classList.add('hidden');
-          clearPinBtn.classList.add('hidden');
-        }
-
-        if (res.outsideArea) {
-          pickerWarnNote.textContent = t(lang, 'pickerOutsideNote', {
-            km: CONFIG.SERVICE_AREA_RADIUS_KM,
-          });
-          pickerWarnNote.classList.remove('hidden');
-        } else {
-          pickerWarnNote.classList.add('hidden');
-        }
-
-        saveDraft(draft);
-        updateProgressRail();
-      };
-
-      const hasMapsKey = Boolean(getConfiguredMapsKey());
-      let pickerMounted = false;
-      const mountStaticFallbackMap = () => {
-        pickerCanvas.classList.remove('km-skeleton', 'km-picker-canvas');
-        pickerCanvas.classList.add('km-static-map-frame', 'mt-3');
-        pickerCanvas.replaceChildren(vaniyambadiStaticMapSvg(lang));
-      };
-
-      const mountPickerMap = async () => {
-        if (pickerMounted) return;
-        pickerMounted = true;
-        if (!hasMapsKey) {
-          mountStaticFallbackMap();
-          return;
-        }
-        pickerController = await initPicker({
-          canvasEl: pickerCanvas,
-          debugSlot: pickerDebugSlot,
-          lang,
-          theme: state.theme,
-          initialLat: draft.lat,
-          initialLng: draft.lng,
-          onChange: (res) => {
-            showGeoStatus(null);
-            syncPickerUi(res, true);
-          },
-          onFallback: () => {
-            pickerCanvas.classList.remove('km-skeleton');
-            showFallback(pickerCanvas, {
-              title: t(lang, 'mapFallbackTitle'),
-              desc: t(lang, 'pickerUnavailable'),
-              retryLabel: t(lang, 'mapRetryBtn'),
-              externalLabel: t(lang, 'mapOpenExternal'),
-              onRetry: () => {
-                pickerMounted = false;
-                pickerCanvas.classList.add('km-skeleton');
-                void mountPickerMap();
-              },
-            });
-          },
-        });
-        pickerCanvas.classList.remove('km-skeleton');
-      };
-
-      const directGeolocateFallback = (): Promise<'ok' | 'denied' | 'timeout' | 'unsupported'> => {
-        if (!navigator.geolocation) return Promise.resolve('unsupported');
-        return new Promise((resolve) => {
-          navigator.geolocation.getCurrentPosition(
-            (pos) => {
-              const lat = roundCoord6(pos.coords.latitude);
-              const lng = roundCoord6(pos.coords.longitude);
-              syncPickerUi(
-                {
-                  lat,
-                  lng,
-                  mapsLink: `https://www.google.com/maps?q=${lat},${lng}`,
-                  outsideArea: isPinOutsideServiceArea(lat, lng),
-                },
-                true
-              );
-              resolve('ok');
-            },
-            (err) => {
-              if (err.code === err.PERMISSION_DENIED) resolve('denied');
-              else if (err.code === err.TIMEOUT) resolve('timeout');
-              else resolve('unsupported');
-            },
-            { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
-          );
-        });
-      };
-
-      locateBtn.addEventListener('click', async () => {
-        showGeoStatus(null);
-        if (!pickerMounted) {
-          await mountPickerMap();
-        }
-        locateBtn.disabled = true;
-        const labelSpan = locateBtn.querySelector('span');
-        if (labelSpan) labelSpan.textContent = t(lang, 'pickerLocating');
-        const outcome = pickerController
-          ? await pickerController.locateMe()
-          : await directGeolocateFallback();
-        locateBtn.disabled = false;
-        if (labelSpan) labelSpan.textContent = t(lang, 'pickerUseLocationBtn');
-
-        if (outcome === 'denied') {
-          showGeoStatus(t(lang, 'pickerGeoDenied'));
-        } else if (outcome === 'timeout') {
-          showGeoStatus(t(lang, 'pickerGeoTimeout'));
-        } else if (outcome === 'unsupported') {
-          showGeoStatus(t(lang, 'pickerGeoUnsupported'));
-        }
-      });
-
-      clearPinBtn.addEventListener('click', () => {
-        showGeoStatus(null);
-        if (pickerController) {
-          pickerController.clearPin();
-        } else {
-          syncPickerUi({ lat: null, lng: null, mapsLink: '', outsideArea: false }, true);
-        }
-      });
-
-      pickerCard.appendChild(pickerTitle);
-      pickerCard.appendChild(pickerHint);
-
-      if (CONFIG.MAP_SEARCH_ENABLED && hasMapsKey) {
-        const searchInput = el('input', {
-          type: 'search',
-          class: 'km-input mt-3',
-          placeholder: t(lang, 'pickerSearchPlaceholder'),
-          'aria-label': t(lang, 'pickerSearchPlaceholder'),
-        });
-        searchInput.addEventListener('input', () => {
-          if (pickerController?.searchPlace) {
-            void pickerController.searchPlace(searchInput.value);
-          }
-        });
-        pickerCard.appendChild(searchInput);
-      }
-
-      pickerCard.appendChild(
-        el('div', { class: 'flex flex-col sm:flex-row flex-wrap gap-2.5 mt-3' }, [
-          locateBtn,
-          clearPinBtn,
-        ])
-      );
-      pickerCard.appendChild(pickerCanvas);
-      pickerCard.appendChild(pickerDebugSlot);
-      pickerCard.appendChild(pinCoordsText);
-      pickerCard.appendChild(pickerWarnNote);
-      pickerCard.appendChild(pickerErrNote);
-
-      sec3.appendChild(pickerCard);
-
-      if (!hasMapsKey) {
-        void mountPickerMap();
-      } else if (typeof IntersectionObserver === 'function') {
-        pickerObserver = new IntersectionObserver(
-          (entries) => {
-            if (entries.some((e) => e.isIntersecting)) {
-              pickerObserver?.disconnect();
-              void mountPickerMap();
-            }
-          },
-          { rootMargin: '240px 0px' }
-        );
-        pickerObserver.observe(pickerCard);
+    const showGeoStatus = (msg: string | null) => {
+      pickerErrNote.replaceChildren();
+      if (msg) {
+        pickerErrNote.appendChild(iconAlertTriangle(15));
+        pickerErrNote.appendChild(el('span', {}, [msg]));
+        pickerErrNote.classList.remove('hidden');
       } else {
-        void mountPickerMap();
+        pickerErrNote.classList.add('hidden');
       }
+    };
+
+    const syncPickerUi = (res: PickerResult, userTriggered: boolean) => {
+      draft.lat = res.lat;
+      draft.lng = res.lng;
+      if (res.lat !== null && res.lng !== null) {
+        draft.mapsLink = res.mapsLink;
+        mapsLinkInput.value = res.mapsLink;
+        setFieldError('mapsLink', validateField('mapsLink', draft, consent));
+        setFieldError('location', validateField('location', draft, consent));
+        pinCoordsText.textContent = t(lang, 'pickerPickedNote', { lat: res.lat, lng: res.lng });
+        pinCoordsText.classList.remove('hidden');
+        clearPinBtn.classList.remove('hidden');
+      } else {
+        if (userTriggered && draft.mapsLink.startsWith('https://www.google.com/maps?q=')) {
+          draft.mapsLink = '';
+          mapsLinkInput.value = '';
+        }
+        setFieldError('location', null);
+        pinCoordsText.textContent = '';
+        pinCoordsText.classList.add('hidden');
+        clearPinBtn.classList.add('hidden');
+      }
+      if (res.outsideArea) {
+        pickerWarnNote.textContent = t(lang, 'pickerOutsideNote', { km: CONFIG.SERVICE_AREA_RADIUS_KM });
+        pickerWarnNote.classList.remove('hidden');
+      } else {
+        pickerWarnNote.classList.add('hidden');
+      }
+      saveDraft(draft);
+    };
+
+    const mountStaticFallbackMap = () => {
+      pickerCanvas.classList.remove('km-skeleton', 'km-picker-canvas');
+      pickerCanvas.classList.add('km-static-map-frame', 'mt-3');
+      pickerCanvas.replaceChildren(vaniyambadiStaticMapSvg(lang));
+    };
+
+    const mountPickerMap = async () => {
+      if (pickerMounted) return;
+      pickerMounted = true;
+      if (!hasMapsKey) {
+        mountStaticFallbackMap();
+        return;
+      }
+      pickerController = await initPicker({
+        canvasEl: pickerCanvas,
+        debugSlot: pickerDebugSlot,
+        lang,
+        theme: state.theme,
+        initialLat: draft.lat,
+        initialLng: draft.lng,
+        onChange: (res) => {
+          showGeoStatus(null);
+          syncPickerUi(res, true);
+        },
+        onFallback: () => {
+          pickerCanvas.classList.remove('km-skeleton');
+          showFallback(pickerCanvas, {
+            title: t(lang, 'mapFallbackTitle'),
+            desc: t(lang, 'pickerUnavailable'),
+            retryLabel: t(lang, 'mapRetryBtn'),
+            externalLabel: t(lang, 'mapOpenExternal'),
+            onRetry: () => {
+              pickerMounted = false;
+              pickerCanvas.classList.add('km-skeleton');
+              void mountPickerMap();
+            },
+          });
+        },
+      });
+      pickerCanvas.classList.remove('km-skeleton');
+    };
+
+    const directGeolocateFallback = (): Promise<'ok' | 'denied' | 'timeout' | 'unsupported'> => {
+      if (!navigator.geolocation) return Promise.resolve('unsupported');
+      return new Promise((resolve) => {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const lat = roundCoord6(pos.coords.latitude);
+            const lng = roundCoord6(pos.coords.longitude);
+            syncPickerUi(
+              {
+                lat,
+                lng,
+                mapsLink: `https://www.google.com/maps?q=${lat},${lng}`,
+                outsideArea: isPinOutsideServiceArea(lat, lng),
+              },
+              true
+            );
+            resolve('ok');
+          },
+          (err) => {
+            if (err.code === err.PERMISSION_DENIED) resolve('denied');
+            else if (err.code === err.TIMEOUT) resolve('timeout');
+            else resolve('unsupported');
+          },
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+        );
+      });
+    };
+
+    locateBtn.addEventListener('click', async () => {
+      showGeoStatus(null);
+      if (!pickerMounted) await mountPickerMap();
+      locateBtn.disabled = true;
+      const span = locateBtn.querySelector('span');
+      if (span) span.textContent = t(lang, 'pickerLocating');
+      const outcome = pickerController ? await pickerController.locateMe() : await directGeolocateFallback();
+      locateBtn.disabled = false;
+      if (span) span.textContent = t(lang, 'pickerUseLocationBtn');
+      if (outcome === 'denied') showGeoStatus(t(lang, 'pickerGeoDenied'));
+      else if (outcome === 'timeout') showGeoStatus(t(lang, 'pickerGeoTimeout'));
+      else if (outcome === 'unsupported') showGeoStatus(t(lang, 'pickerGeoUnsupported'));
+    });
+
+    clearPinBtn.addEventListener('click', () => {
+      showGeoStatus(null);
+      if (pickerController) pickerController.clearPin();
+      else syncPickerUi({ lat: null, lng: null, mapsLink: '', outsideArea: false }, true);
+    });
+
+    pickerCard.appendChild(el('p', { class: 'font-semibold text-sm' }, [t(lang, 'pickerHeading')]));
+    pickerCard.appendChild(
+      el('p', { class: 'text-xs mt-1', style: 'color: var(--text-secondary);' }, [t(lang, 'pickerHint')])
+    );
+    if (CONFIG.MAP_SEARCH_ENABLED && hasMapsKey) {
+      const searchInput = el('input', {
+        type: 'search',
+        class: 'km-input mt-2',
+        placeholder: t(lang, 'pickerSearchPlaceholder'),
+        'aria-label': t(lang, 'pickerSearchPlaceholder'),
+      });
+      searchInput.addEventListener('input', () => {
+        if (pickerController?.searchPlace) void pickerController.searchPlace(searchInput.value);
+      });
+      pickerCard.appendChild(searchInput);
     }
-    form.appendChild(sec3);
+    pickerCard.appendChild(el('div', { class: 'flex flex-col gap-2 mt-2.5' }, [locateBtn, clearPinBtn]));
+    pickerCard.appendChild(pickerCanvas);
+    pickerCard.appendChild(pickerDebugSlot);
+    pickerCard.appendChild(pinCoordsText);
+    pickerCard.appendChild(pickerWarnNote);
+    pickerCard.appendChild(pickerErrNote);
+    sec3.appendChild(pickerCard);
 
-    /* ----- Section 4: Preferred Appointment ----- */
-    const sec4 = el('section', { class: 'km-card p-5 sm:p-6' }, [
-      el('h2', { class: 'text-xl font-semibold mb-4' }, [t(lang, 'section4Title')]),
+    /* ----- Step 4: Preferred Appointment ----- */
+    const sec4 = el('section', { class: 'km-card p-4' }, [
+      el('h2', { class: 'text-lg font-bold mb-3' }, [t(lang, 'section4Title')]),
     ]);
-
-    // date
     {
-      const shell = createFieldShell(
-        'date',
-        t(lang, 'dateLabel'),
-        true,
-        t(lang, 'dateHint', { days: CONFIG.MAX_DAYS_AHEAD })
-      );
+      const shell = createFieldShell('date', t(lang, 'dateLabel'), true, t(lang, 'dateHint', { days: CONFIG.MAX_DAYS_AHEAD }));
       const dateInput = el('input', {
         id: 'input-date',
         type: 'date',
@@ -2627,27 +2219,22 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       shell.wrapper.appendChild(shell.errorEl);
       sec4.appendChild(shell.wrapper);
     }
-
-    // slot radio cards
     {
-      const slotFieldset = el('fieldset', { class: 'km-field border-0 p-0 m-0 mb-5' });
+      const slotFieldset = el('fieldset', { class: 'km-field border-0 p-0 m-0 mb-4' });
       slotFieldset.appendChild(
         el('div', { class: 'km-label-row' }, [
           el('legend', { class: 'km-label p-0' }, [t(lang, 'slotLabel')]),
           el('span', { class: 'km-req-tag' }, [t(lang, 'requiredTag')]),
         ])
       );
-
       const slotErrEl = el('div', { id: 'err-slot', class: 'km-error-msg hidden', role: 'alert' });
       fieldErrorNodes.slot = slotErrEl;
-
       const slotGrid = el('div', { class: 'km-radio-grid' });
       const slotLabels: Record<'morning' | 'afternoon' | 'evening', keyof TranslationDict> = {
         morning: 'slotMorning',
         afternoon: 'slotAfternoon',
         evening: 'slotEvening',
       };
-
       CONFIG.TIME_SLOTS.forEach((slotCfg, idx) => {
         const radio = el('input', {
           id: idx === 0 ? 'input-slot' : `input-slot-${slotCfg.id}`,
@@ -2664,30 +2251,28 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
             setFieldError('slot', null);
           }
         });
-        const card = el('label', { class: 'km-radio-card justify-between' }, [
-          el('div', { class: 'flex items-center gap-3' }, [
-            radio,
-            el('span', { class: 'font-semibold' }, [t(lang, slotLabels[slotCfg.id]) as string]),
-          ]),
-          el('span', { class: 'text-sm tabular-nums', style: 'color: var(--text-secondary);' }, [
-            lang === 'ta' ? slotCfg.hoursTa : slotCfg.hoursEn,
-          ]),
-        ]);
-        slotGrid.appendChild(card);
+        slotGrid.appendChild(
+          el('label', { class: 'km-radio-card justify-between' }, [
+            el('div', { class: 'flex items-center gap-2.5' }, [
+              radio,
+              el('span', { class: 'font-semibold text-sm' }, [t(lang, slotLabels[slotCfg.id]) as string]),
+            ]),
+            el('span', { class: 'text-xs tabular-nums', style: 'color: var(--text-secondary);' }, [
+              lang === 'ta' ? slotCfg.hoursTa : slotCfg.hoursEn,
+            ]),
+          ])
+        );
       });
-
       slotFieldset.appendChild(slotGrid);
       slotFieldset.appendChild(slotErrEl);
       sec4.appendChild(slotFieldset);
     }
-
-    // notes
     {
       const shell = createFieldShell('notes', t(lang, 'notesLabel'), false);
       const notesTextarea = el('textarea', {
         id: 'input-notes',
         class: 'km-textarea',
-        style: 'min-height: 88px;',
+        style: 'min-height: 76px;',
         maxlength: 500,
         placeholder: t(lang, 'notesPlaceholder'),
         'aria-describedby': 'counter-notes err-notes',
@@ -2710,22 +2295,19 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       shell.wrapper.appendChild(shell.errorEl);
       sec4.appendChild(shell.wrapper);
     }
-    form.appendChild(sec4);
 
-    /* ----- Section 5: Consent & Submit ----- */
-    const sec5 = el('section', { class: 'km-card p-5 sm:p-6' }, [
-      el('h2', { class: 'text-xl font-semibold mb-4' }, [t(lang, 'section5Title')]),
+    /* ----- Step 5: Consent & Submit ----- */
+    const sec5 = el('section', { class: 'km-card p-4' }, [
+      el('h2', { class: 'text-lg font-bold mb-3' }, [t(lang, 'section5Title')]),
     ]);
-
-    // Short privacy notice directly above consent checkbox
     const privacyNotice = el(
       'div',
       {
-        class: 'p-4 rounded-xl mb-4 text-sm',
+        class: 'p-3.5 rounded-xl mb-3 text-xs leading-relaxed',
         style: 'background-color: var(--bg-surface-subtle); border: 1px solid var(--border-color); color: var(--text-secondary);',
       },
       [
-        el('p', { class: 'font-semibold mb-1', style: 'color: var(--text-primary);' }, [
+        el('p', { class: 'font-bold mb-1 text-sm', style: 'color: var(--text-primary);' }, [
           t(lang, 'privacySummaryTitle'),
         ]),
         el('p', {}, [
@@ -2734,22 +2316,34 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
             dataDays: CONFIG.RETENTION_DATA_DAYS,
           }),
         ]),
-        el('p', { class: 'mt-2 flex flex-wrap gap-4' }, [
-          el('a', { href: '#/privacy', class: 'underline font-medium', style: 'color: var(--text-primary);' }, [
-            t(lang, 'footerPrivacy'),
-          ]),
-          el('a', { href: '#/terms', class: 'underline font-medium', style: 'color: var(--text-primary);' }, [
-            t(lang, 'footerTerms'),
-          ]),
+        el('div', { class: 'mt-2 flex flex-wrap gap-3' }, [
+          (() => {
+            const pBtn = el('button', { type: 'button', class: 'underline font-semibold bg-transparent border-0 p-0 cursor-pointer', style: 'color: var(--text-primary);' }, [
+              t(lang, 'footerPrivacy'),
+            ]);
+            pBtn.addEventListener('click', () => {
+              state.activeLegalModal = 'privacy';
+              render(false);
+            });
+            return pBtn;
+          })(),
+          (() => {
+            const tBtn = el('button', { type: 'button', class: 'underline font-semibold bg-transparent border-0 p-0 cursor-pointer', style: 'color: var(--text-primary);' }, [
+              t(lang, 'footerTerms'),
+            ]);
+            tBtn.addEventListener('click', () => {
+              state.activeLegalModal = 'terms';
+              render(false);
+            });
+            return tBtn;
+          })(),
         ]),
       ]
     );
     sec5.appendChild(privacyNotice);
 
-    // Consent checkbox
     {
-      const shell = createFieldShell('consent', t(lang, 'consentText').slice(0, 0), true);
-      // Replace generic empty label with clean consent label row
+      const shell = createFieldShell('consent', '', true);
       shell.wrapper.replaceChildren();
       const consentCheckbox = el('input', {
         id: 'input-consent',
@@ -2762,27 +2356,24 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         setFieldError('consent', validateField('consent', draft, consent));
       });
       fieldInputNodes.consent = consentCheckbox;
-
-      const consentRow = el('label', { class: 'km-checkbox-row', for: 'input-consent' }, [
-        consentCheckbox,
-        el('span', { class: 'text-sm sm:text-base' }, [
-          `${t(lang, 'consentText')} `,
-          el('span', { class: 'km-req-tag' }, [`(${t(lang, 'requiredTag')})`]),
-        ]),
-      ]);
-      shell.wrapper.appendChild(consentRow);
+      shell.wrapper.appendChild(
+        el('label', { class: 'km-checkbox-row', for: 'input-consent' }, [
+          consentCheckbox,
+          el('span', { class: 'text-sm' }, [
+            `${t(lang, 'consentText')} `,
+            el('span', { class: 'km-req-tag' }, [`(${t(lang, 'requiredTag')})`]),
+          ]),
+        ])
+      );
       shell.wrapper.appendChild(shell.errorEl);
       sec5.appendChild(shell.wrapper);
     }
 
-    // Optional Turnstile widget (only when TURNSTILE_SITE_KEY is configured)
     if (CONFIG.TURNSTILE_SITE_KEY.trim() !== '') {
-      const tsContainer = el('div', { id: 'km-turnstile-box', class: 'mb-4' });
+      const tsContainer = el('div', { id: 'km-turnstile-box', class: 'mb-3' });
       sec5.appendChild(tsContainer);
       const tsWindow = window as Window & {
-        turnstile?: {
-          render: (container: HTMLElement, opts: Record<string, unknown>) => void;
-        };
+        turnstile?: { render: (container: HTMLElement, opts: Record<string, unknown>) => void };
       };
       const mountTurnstile = () => {
         if (tsWindow.turnstile) {
@@ -2795,9 +2386,8 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
           });
         }
       };
-      if (tsWindow.turnstile) {
-        mountTurnstile();
-      } else {
+      if (tsWindow.turnstile) mountTurnstile();
+      else {
         const script = document.createElement('script');
         script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
         script.async = true;
@@ -2807,12 +2397,11 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       }
     }
 
-    // In-flight sending status notice
     const sendingNote = el(
       'div',
       {
         id: 'km-sending-note',
-        class: 'hidden mb-4 p-3 rounded-xl text-sm font-medium',
+        class: 'hidden mt-3 p-3 rounded-xl text-xs font-semibold',
         role: 'status',
         'aria-live': 'polite',
         style: 'background-color: var(--bg-surface-subtle); border: 1px solid var(--border-color);',
@@ -2821,108 +2410,119 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     );
     sec5.appendChild(sendingNote);
 
-    // Sticky mobile BOOK SERVICE bar
+    const stepSections = [sec1, sec2, sec3, sec4, sec5];
+    stepSections.forEach((s) => form.appendChild(s));
+
+    const backBtn = el('button', { type: 'button', class: 'km-btn km-btn-secondary flex-1' }, [
+      iconArrowLeft(16),
+      el('span', {}, [t(lang, 'wizardBackBtn')]),
+    ]);
+    const nextBtn = el('button', { type: 'button', class: 'km-btn km-btn-primary flex-1' }, [
+      el('span', {}, [t(lang, 'wizardNextBtn')]),
+      iconArrowRight(16),
+    ]);
     const submitBtn = el(
       'button',
       {
-        type: 'submit',
+        type: 'button',
         id: 'km-submit-btn',
-        class: 'km-btn km-btn-primary w-full',
+        class: 'km-btn km-btn-primary flex-1 hidden',
         disabled: !state.isOnline,
       },
       [t(lang, 'bookServiceBtn')]
     );
 
-    const stickyBookBar = el('div', { class: 'km-sticky-book-bar' }, [
-      el('div', { class: 'km-container-form p-0' }, [submitBtn]),
-    ]);
-    sec5.appendChild(stickyBookBar);
-    form.appendChild(sec5);
+    const syncStepView = (scrollTop = true) => {
+      stepSections.forEach((sec, idx) => {
+        if (idx + 1 === currentStep) sec.classList.remove('hidden');
+        else sec.classList.add('hidden');
+      });
+      stepBars.forEach((bar, idx) => {
+        bar.setAttribute(
+          'data-state',
+          idx + 1 < currentStep ? 'done' : idx + 1 === currentStep ? 'active' : 'idle'
+        );
+      });
+      stepIndicatorEl.textContent = t(lang, 'wizardStepOf', { current: currentStep, total: 5 });
 
-    // Hide sticky bottom bar when virtual keyboard opens on mobile so it never covers fields
-    const updateKeyboardVisibility = () => {
-      const vv = window.visualViewport;
-      const isNarrow = window.innerWidth < 640;
-      if (isNarrow && vv && window.innerHeight - vv.height > 140) {
-        stickyBookBar.style.position = 'static';
-        stickyBookBar.style.padding = '0';
-        stickyBookBar.style.background = 'transparent';
-        stickyBookBar.style.borderTop = 'none';
+      if (currentStep < 5) {
+        nextBtn.classList.remove('hidden');
+        submitBtn.classList.add('hidden');
       } else {
-        stickyBookBar.style.position = '';
-        stickyBookBar.style.padding = '';
-        stickyBookBar.style.background = '';
-        stickyBookBar.style.borderTop = '';
+        nextBtn.classList.add('hidden');
+        submitBtn.classList.remove('hidden');
       }
-    };
-    const onFocusIn = (ev: FocusEvent) => {
-      if (
-        window.innerWidth < 640 &&
-        (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement) &&
-        ev.target.type !== 'radio' &&
-        ev.target.type !== 'checkbox'
-      ) {
-        stickyBookBar.style.position = 'static';
-        stickyBookBar.style.padding = '0';
-        stickyBookBar.style.background = 'transparent';
-        stickyBookBar.style.borderTop = 'none';
-      }
-    };
-    const onFocusOut = () => {
-      setTimeout(updateKeyboardVisibility, 120);
-    };
-    window.visualViewport?.addEventListener('resize', updateKeyboardVisibility);
-    form.addEventListener('focusin', onFocusIn);
-    form.addEventListener('focusout', onFocusOut);
 
-    activeRouteCleanup = () => {
-      window.visualViewport?.removeEventListener('resize', updateKeyboardVisibility);
-      form.removeEventListener('focusin', onFocusIn);
-      form.removeEventListener('focusout', onFocusOut);
-      if (pickerObserver) pickerObserver.disconnect();
-      if (pickerController) pickerController.dispose();
-      photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+      if (currentStep === 3 && !pickerMounted) {
+        void mountPickerMap();
+      }
+      if (scrollTop) wizardScrollBody.scrollTop = 0;
     };
+
+    backBtn.addEventListener('click', () => {
+      if (state.isSubmitting) return;
+      errorSummary.classList.add('hidden');
+      if (currentStep > 1) {
+        currentStep -= 1;
+        syncStepView();
+      } else {
+        navigate('#/');
+      }
+    });
+
+    nextBtn.addEventListener('click', () => {
+      const fields = STEP_FIELDS[currentStep] || [];
+      const found = validateAll(draft, consent);
+      let firstBad: BookingFieldId | undefined;
+      fields.forEach((f) => {
+        const err = found[f] || null;
+        setFieldError(f, err);
+        if (err && !firstBad) firstBad = f;
+      });
+      renderErrorSummary(fields);
+      if (firstBad) {
+        fieldInputNodes[firstBad]?.focus();
+        return;
+      }
+      errorSummary.classList.add('hidden');
+      if (currentStep < 5) {
+        currentStep += 1;
+        syncStepView();
+      }
+    });
 
     function renderApiBanner(): void {
       apiBannerSlot.replaceChildren();
       if (!apiBannerState) return;
-
       const box = el('div', {
-        class: 'mb-5 p-4 rounded-xl flex flex-col gap-3',
+        class: 'mb-3 p-3.5 rounded-xl flex flex-col gap-2.5 text-sm',
         role: 'alert',
         style: 'background-color: var(--error-bg); color: var(--error-text); border: 1px solid var(--error-border);',
       });
-
       const msgKey =
         apiBannerState.kind === 'busy'
           ? 'apiBusyMsg'
           : apiBannerState.kind === 'closed'
           ? 'apiClosedMsg'
           : 'apiErrorMsg';
-
       box.appendChild(
         el('div', { class: 'flex items-start gap-2 font-medium' }, [
-          iconAlertTriangle(20),
+          iconAlertTriangle(18),
           el('span', {}, [t(lang, msgKey)]),
         ])
       );
-
       const actions = el('div', { class: 'flex flex-wrap gap-2' });
       if (apiBannerState.kind === 'busy' || apiBannerState.kind === 'error') {
         const retryBtn = el('button', { type: 'button', class: 'km-btn km-btn-primary' }, [
           t(lang, 'retryBtn'),
         ]);
-        retryBtn.addEventListener('click', () => {
-          void handleSubmit();
-        });
+        retryBtn.addEventListener('click', () => void handleSubmit());
         actions.appendChild(retryBtn);
       }
-
       if (apiBannerState.kind === 'closed' || apiBannerState.kind === 'error') {
         actions.appendChild(
           el('a', { href: buildCallHref(), class: 'km-btn km-btn-secondary' }, [
-            iconPhone(18),
+            iconPhone(16),
             el('span', {}, [t(lang, 'callLabel')]),
           ])
         );
@@ -2936,23 +2536,23 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
               referrerpolicy: 'no-referrer',
               class: 'km-btn km-btn-secondary',
             },
-            [iconWhatsApp(18), el('span', {}, [t(lang, 'whatsappLabel')])]
+            [iconWhatsApp(16), el('span', {}, [t(lang, 'whatsappLabel')])]
           )
         );
       }
-
       box.appendChild(actions);
       apiBannerSlot.appendChild(box);
-      box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      wizardScrollBody.scrollTop = 0;
     }
 
     function setSubmittingUi(submitting: boolean): void {
       state.isSubmitting = submitting;
       formState = submitting ? 'submitting' : formState === 'success' ? 'success' : 'editing';
       submitBtn.disabled = submitting || !state.isOnline;
+      backBtn.disabled = submitting;
       submitBtn.replaceChildren();
       if (submitting) {
-        submitBtn.appendChild(el('span', { class: 'km-spinner fx-ring-3d', 'aria-hidden': 'true' }));
+        submitBtn.appendChild(el('span', { class: 'km-spinner', 'aria-hidden': 'true' }));
         submitBtn.appendChild(el('span', {}, [t(lang, 'sendingBtn')]));
         sendingNote.classList.remove('hidden');
       } else {
@@ -2972,26 +2572,25 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         return;
       }
 
-      // Run full validation
       const found = validateAll(draft, consent);
       ORDERED_FIELDS.forEach((f) => setFieldError(f, found[f] || null));
-      renderErrorSummary();
 
       const firstBad = ORDERED_FIELDS.find((f) => Boolean(found[f]));
       if (firstBad) {
         formState = 'error';
-        const node = fieldInputNodes[firstBad];
-        if (node) {
-          node.focus();
-          node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const badStep = Object.entries(STEP_FIELDS).find(([, list]) => list.includes(firstBad));
+        if (badStep) {
+          currentStep = Number(badStep[0]);
+          syncStepView(false);
         }
+        renderErrorSummary();
+        fieldInputNodes[firstBad]?.focus();
         return;
       }
 
       const normMobile = normalizeIndianMobile(draft.mobile);
       const normAlt = draft.altMobile.trim() ? normalizeIndianMobile(draft.altMobile) : '';
       if (!normMobile) return;
-
       const coords = isValidLatLngPair(draft.lat, draft.lng);
 
       setSubmittingUi(true);
@@ -3046,17 +2645,14 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
           const serverFields = result.fields || [];
           serverFields.forEach((f) => {
             const key = `err${f.charAt(0).toUpperCase()}${f.slice(1)}`;
-            if (f === 'turnstile') {
-              showToast(t(lang, 'errTurnstile'));
-            } else if ((ORDERED_FIELDS as readonly string[]).includes(f)) {
+            if (f === 'turnstile') showToast(t(lang, 'errTurnstile'));
+            else if ((ORDERED_FIELDS as readonly string[]).includes(f)) {
               setFieldError(f as BookingFieldId, key);
             }
           });
           renderErrorSummary();
           const focusTarget = serverFields.find((f) => fieldInputNodes[f as BookingFieldId]);
-          if (focusTarget) {
-            fieldInputNodes[focusTarget as BookingFieldId]?.focus();
-          }
+          if (focusTarget) fieldInputNodes[focusTarget as BookingFieldId]?.focus();
         } else if (result.code === 'BUSY') {
           apiBannerState = { kind: 'busy' };
           renderApiBanner();
@@ -3072,36 +2668,59 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       }
     }
 
-    form.addEventListener('input', () => {
-      if (formState === 'idle') formState = 'editing';
-      updateProgressRail();
-    });
-    form.addEventListener('change', () => {
-      if (formState === 'idle') formState = 'editing';
-      updateProgressRail();
-    });
-    updateProgressRail();
-
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
+    submitBtn.addEventListener('click', () => {
       void handleSubmit();
     });
 
-    container.appendChild(lockedChip);
-    container.appendChild(heading);
-    container.appendChild(subtitle);
-    container.appendChild(progressRail);
-    container.appendChild(errorSummary);
-    container.appendChild(apiBannerSlot);
-    container.appendChild(form);
-    main.appendChild(container);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (currentStep < 5) nextBtn.click();
+      else void handleSubmit();
+    });
+
+    wizardScrollBody.appendChild(progressTrack);
+    wizardScrollBody.appendChild(errorSummary);
+    wizardScrollBody.appendChild(apiBannerSlot);
+    wizardScrollBody.appendChild(form);
+
+    syncStepView();
+
+    activeRouteCleanup = () => {
+      if (pickerController) pickerController.dispose();
+      photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+    };
+
+    return el(
+      'div',
+      {
+        class: 'km-overlay-view',
+        role: 'region',
+        'aria-labelledby': 'page-heading',
+      },
+      [
+        el('div', { class: 'km-wizard-topbar' }, [
+          el('div', { class: 'min-w-0' }, [
+            el('h1', { id: 'page-heading', tabindex: '-1', class: 'text-base sm:text-lg font-bold truncate' }, [
+              `${svc.name[lang]} · ${t(lang, 'bookPageTitle')}`,
+            ]),
+            stepIndicatorEl,
+          ]),
+          el('div', { class: 'flex items-center gap-1.5 shrink-0' }, [clearDraftBtn, closeBtn]),
+        ]),
+        wizardScrollBody,
+        el('div', { class: 'km-wizard-footer' }, [backBtn, nextBtn, submitBtn]),
+      ]
+    );
   }
 
-  function renderDone(main: HTMLElement): void {
+  /* ============================================================================
+   * OVERLAY: CONFIRMATION VIEW (#/done)
+   * ============================================================================ */
+  function buildDoneOverlay(): HTMLElement {
     const saved = loadLastBooking();
     if (!saved) {
-      navigate('#/');
-      return;
+      switchSection('home');
+      return buildHomeView(false);
     }
 
     const lang = state.lang;
@@ -3110,8 +2729,8 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
 
     const copyBtn = el(
       'button',
-      { type: 'button', class: 'km-btn km-btn-secondary', style: 'min-height: 44px; padding: 8px 16px;' },
-      [iconCopy(18), el('span', {}, [t(lang, 'doneCopyBtn')])]
+      { type: 'button', class: 'km-btn km-btn-secondary', style: 'min-height: 40px; padding: 6px 14px; font-size: 0.84rem;' },
+      [iconCopy(16), el('span', {}, [t(lang, 'doneCopyBtn')])]
     );
     copyBtn.addEventListener('click', async () => {
       try {
@@ -3132,20 +2751,18 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         referrerpolicy: 'no-referrer',
         class: 'km-btn km-btn-primary w-full',
       },
-      [iconWhatsApp(20), el('span', {}, [t(lang, 'doneWhatsappBtn')])]
+      [iconWhatsApp(18), el('span', {}, [t(lang, 'doneWhatsappBtn')])]
     );
 
     const callBtn = el('a', { href: buildCallHref(), class: 'km-btn km-btn-secondary w-full' }, [
-      iconPhone(18),
+      iconPhone(16),
       el('span', {}, [`${t(lang, 'callLabel')}: ${CONFIG.CALL_NUMBER}`]),
     ]);
 
-    const stepsList = el('ol', { class: 'space-y-2.5 list-none p-0 m-0 mt-3 text-base' }, [
-      el('li', {}, [t(lang, 'step1Title')]),
-      el('li', {}, [t(lang, 'step2Title')]),
-      el('li', {}, [t(lang, 'step3Title')]),
-      el('li', {}, [t(lang, 'step4Title')]),
+    const anotherBtn = el('button', { type: 'button', class: 'km-btn km-btn-secondary w-full' }, [
+      t(lang, 'doneBookAnotherBtn'),
     ]);
+    anotherBtn.addEventListener('click', () => navigate('#/'));
 
     const formattedTime = (() => {
       try {
@@ -3155,297 +2772,212 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
       }
     })();
 
-    const container = el('div', { class: 'km-container-form pt-8 pb-12 flex flex-col gap-5' }, [
-      el('section', { class: 'km-card fx-ticket p-6 sm:p-8', 'data-fx-booking-id': saved.bookingId }, [
-        el('div', { class: 'flex flex-wrap items-center justify-between gap-2 mb-3' }, [
+    return el(
+      'div',
+      { class: 'km-overlay-view', role: 'region', 'aria-labelledby': 'page-heading' },
+      [
+        el('div', { class: 'km-wizard-topbar' }, [
           el('div', { class: 'flex items-center gap-2', style: 'color: var(--success-text);' }, [
-            iconCheckCircle(24),
-            el('span', { class: 'font-semibold text-sm' }, [formattedTime]),
+            iconCheckCircle(20),
+            el('span', { class: 'font-bold text-sm' }, [t(lang, 'doneStampLabel')]),
           ]),
-          el('span', { class: 'fx-stamp' }, [t(lang, 'doneStampLabel')]),
+          el('span', { class: 'text-xs font-semibold', style: 'color: var(--text-secondary);' }, [
+            formattedTime,
+          ]),
         ]),
-        el('h1', { id: 'page-heading', tabindex: '-1', class: 'text-2xl sm:text-3xl font-semibold' }, [
-          t(lang, 'doneHeading'),
-        ]),
-        el('p', { class: 'mt-3 text-base', style: 'color: var(--text-secondary);' }, [
-          t(lang, 'doneMessage'),
-        ]),
-        el(
-          'div',
-          {
-            class: 'mt-5 p-4 rounded-xl',
-            style: 'background-color: var(--bg-surface-subtle); border: 1px solid var(--border-color);',
-          },
-          [
-            el('p', { class: 'text-xs font-medium', style: 'color: var(--text-secondary);' }, [
-              t(lang, 'doneRefLabel'),
+        el('div', { class: 'km-wizard-body km-scroll-inner flex flex-col gap-3.5' }, [
+          el('section', { class: 'km-card fx-ticket p-4', 'data-fx-booking-id': saved.bookingId }, [
+            el('h1', { id: 'page-heading', tabindex: '-1', class: 'text-xl font-bold' }, [
+              t(lang, 'doneHeading'),
             ]),
-            el('div', { class: 'flex flex-wrap items-center justify-between gap-3 mt-1' }, [
-              el('p', { class: 'text-2xl sm:text-3xl font-bold tabular-nums' }, [saved.bookingId]),
-              copyBtn,
+            el('p', { class: 'mt-2 text-sm', style: 'color: var(--text-secondary);' }, [
+              t(lang, 'doneMessage'),
             ]),
-            el('p', { class: 'text-sm mt-2', style: 'color: var(--text-secondary);' }, [
-              t(lang, 'doneKeepNote'),
+            el(
+              'div',
+              {
+                class: 'mt-3.5 p-3.5 rounded-xl',
+                style: 'background-color: var(--bg-surface-subtle); border: 1px solid var(--border-color);',
+              },
+              [
+                el('p', { class: 'text-xs font-medium', style: 'color: var(--text-secondary);' }, [
+                  t(lang, 'doneRefLabel'),
+                ]),
+                el('div', { class: 'flex flex-wrap items-center justify-between gap-2 mt-1' }, [
+                  el('p', { class: 'text-2xl font-bold tabular-nums' }, [saved.bookingId]),
+                  copyBtn,
+                ]),
+                el('p', { class: 'text-xs mt-1.5', style: 'color: var(--text-secondary);' }, [
+                  t(lang, 'doneKeepNote'),
+                ]),
+              ]
+            ),
+            el('div', { class: 'mt-3 text-sm' }, [
+              el('span', { style: 'color: var(--text-secondary);' }, [`${t(lang, 'doneServiceLabel')}: `]),
+              el('span', { class: 'font-bold' }, [serviceDisplay]),
             ]),
-          ]
-        ),
-        el('div', { class: 'mt-4 text-base' }, [
-          el('span', { style: 'color: var(--text-secondary);' }, [`${t(lang, 'doneServiceLabel')}: `]),
-          el('span', { class: 'font-semibold' }, [serviceDisplay]),
+            el(
+              'p',
+              {
+                class: 'mt-3 text-xs p-3 rounded-xl',
+                style: 'background-color: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border);',
+              },
+              [t(lang, 'doneRequestNote')]
+            ),
+            el('div', { class: 'mt-4 flex flex-col gap-2.5' }, [waBtn, callBtn]),
+          ]),
+          el('section', { class: 'km-card p-4' }, [
+            el('h2', { class: 'text-base font-bold' }, [t(lang, 'doneNextHeading')]),
+            el('ol', { class: 'space-y-1.5 list-none p-0 m-0 mt-2 text-sm', style: 'color: var(--text-secondary);' }, [
+              el('li', {}, [t(lang, 'step1Title')]),
+              el('li', {}, [t(lang, 'step2Title')]),
+              el('li', {}, [t(lang, 'step3Title')]),
+              el('li', {}, [t(lang, 'step4Title')]),
+            ]),
+          ]),
+          anotherBtn,
         ]),
-        el('p', { class: 'mt-4 text-sm p-3 rounded-xl', style: 'background-color: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border);' }, [
-          t(lang, 'doneRequestNote'),
-        ]),
-        el('div', { class: 'mt-6 flex flex-col gap-3' }, [waBtn, callBtn]),
-      ]),
-
-      el('section', { class: 'km-card p-6' }, [
-        el('h2', { class: 'text-xl font-semibold' }, [t(lang, 'doneNextHeading')]),
-        stepsList,
-      ]),
-
-      el('div', { class: 'text-center' }, [
-        el('a', { href: '#/', class: 'km-btn km-btn-secondary w-full sm:w-auto' }, [
-          t(lang, 'doneBookAnotherBtn'),
-        ]),
-      ]),
-    ]);
-
-    main.appendChild(container);
+      ]
+    );
   }
 
-  function renderLegal(main: HTMLElement, page: 'privacy' | 'terms'): void {
+  /* ============================================================================
+   * INSTALL SHEETS
+   * ============================================================================ */
+  function renderIosSheet(): void {
+    const existing = document.getElementById('km-ios-sheet-root');
+    if (existing) existing.remove();
+    if (!state.showIosSheet) return;
+
     const lang = state.lang;
-    const isPrivacy = page === 'privacy';
-    const title = t(lang, isPrivacy ? 'privacyTitle' : 'termsTitle');
-    const intro = t(lang, isPrivacy ? 'privacyIntro' : 'termsIntro');
-    const sections = t(lang, isPrivacy ? 'privacySections' : 'termsSections') as readonly {
-      heading: string;
-      body: string;
-    }[];
-
-    const container = el('div', { class: 'km-container pt-8 pb-12 max-w-3xl' });
-
-    if (CONFIG.SHOW_DRAFT_LEGAL_BANNER) {
-      container.appendChild(
-        el(
-          'div',
-          {
-            class: 'mb-5 p-4 rounded-xl text-sm font-semibold',
-            role: 'note',
-            style: 'background-color: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border);',
-          },
-          [t(lang, 'draftBanner')]
-        )
-      );
-    }
-
-    const card = el('article', { class: 'km-card p-6 sm:p-8 flex flex-col gap-5' }, [
-      el('div', {}, [
-        el('a', { href: '#/', class: 'underline text-sm font-medium', style: 'color: var(--text-secondary);' }, [
-          t(lang, 'backHome'),
-        ]),
-        el('h1', { id: 'page-heading', tabindex: '-1', class: 'text-2xl sm:text-3xl font-semibold mt-3' }, [
-          title,
-        ]),
-        el('p', { class: 'mt-2 text-base', style: 'color: var(--text-secondary);' }, [intro]),
-      ]),
+    const closeBtn = el('button', { type: 'button', class: 'km-btn km-btn-primary w-full mt-4' }, [
+      t(lang, 'iosSheetClose'),
     ]);
-
-    sections.forEach((sec) => {
-      const renderedBody = sec.body
-        .replaceAll('{photoDays}', String(CONFIG.RETENTION_PHOTO_DAYS))
-        .replaceAll('{dataDays}', String(CONFIG.RETENTION_DATA_DAYS))
-        .replaceAll('{grievanceName}', lang === 'ta' ? CONFIG.GRIEVANCE.nameTa : CONFIG.GRIEVANCE.nameEn)
-        .replaceAll('{grievanceContact}', lang === 'ta' ? CONFIG.GRIEVANCE.contactTa : CONFIG.GRIEVANCE.contactEn);
-
-      card.appendChild(
-        el('section', { class: 'pt-4 border-t', style: 'border-color: var(--border-color);' }, [
-          el('h2', { class: 'text-lg font-semibold' }, [sec.heading]),
-          el('p', { class: 'mt-1.5 text-base', style: 'color: var(--text-secondary);' }, [renderedBody]),
-        ])
-      );
+    closeBtn.addEventListener('click', () => {
+      state.showIosSheet = false;
+      renderIosSheet();
     });
 
-    container.appendChild(card);
-    main.appendChild(container);
-  }
-
-  function buildContactSection(): HTMLElement {
-    const lang = state.lang;
-
-    const headingWrap = el('div', { class: 'km-section-divider-title' }, [
-      el('h2', { class: 'text-2xl sm:text-3xl font-semibold text-center' }, [
-        t(lang, 'contactTitle'),
-      ]),
-    ]);
-
-    const cards = el('div', { class: 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 items-stretch' }, [
-      el('article', { class: 'km-card km-interactive-card km-contact-card' }, [
-        el('div', { class: 'flex items-center gap-3' }, [
-          el('div', { style: 'color: var(--text-primary);' }, [iconHeadset(32)]),
-          el('h3', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'contactSupportTitle')]),
+    const sheet = el(
+      'div',
+      { class: 'km-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'km-ios-sheet-title' },
+      [
+        el('div', { class: 'flex items-center justify-between gap-3 mb-2' }, [
+          el('h2', { id: 'km-ios-sheet-title', class: 'text-lg font-bold' }, [t(lang, 'iosSheetTitle')]),
+          (() => {
+            const xBtn = el(
+              'button',
+              { type: 'button', class: 'km-icon-btn', 'aria-label': t(lang, 'iosSheetClose') },
+              [iconClose(18)]
+            );
+            xBtn.addEventListener('click', () => {
+              state.showIosSheet = false;
+              renderIosSheet();
+            });
+            return xBtn;
+          })(),
         ]),
-        el('p', { class: 'text-sm sm:text-base', style: 'color: var(--text-secondary);' }, [
-          t(lang, 'contactSupportDesc'),
+        el('div', { class: 'km-scroll-inner space-y-2 text-sm' }, [
+          el('p', {}, [t(lang, 'iosSheetStep1')]),
+          el('p', {}, [t(lang, 'iosSheetStep2')]),
         ]),
-        el('div', { class: 'mt-auto pt-1' }, [
-          el(
-            'a',
-            { href: buildCallHref(), class: 'km-btn km-btn-primary w-full sm:w-auto', style: 'min-height: 44px; padding: 9px 18px;' },
-            [iconPhone(17), el('span', {}, [t(lang, 'contactCallBtn')])]
-          ),
-        ]),
-      ]),
-      el('article', { class: 'km-card km-interactive-card km-contact-card' }, [
-        el('div', { class: 'flex items-center gap-3' }, [
-          el('div', { style: 'color: var(--text-primary);' }, [iconMail(32)]),
-          el('h3', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'contactEmailTitle')]),
-        ]),
-        el('p', { class: 'text-sm sm:text-base', style: 'color: var(--text-secondary);' }, [
-          t(lang, 'contactEmailDesc'),
-        ]),
-        el('div', { class: 'mt-auto pt-1' }, [
-          el(
-            'a',
-            {
-              href: `mailto:${CONFIG.SUPPORT_EMAIL}`,
-              class: 'km-btn km-btn-primary w-full sm:w-auto',
-              style: 'min-height: 44px; padding: 9px 18px;',
-            },
-            [el('span', {}, [t(lang, 'contactEmailBtn')])]
-          ),
-        ]),
-      ]),
-      el('article', { class: 'km-card km-interactive-card km-contact-card sm:col-span-2 lg:col-span-1' }, [
-        el('div', { class: 'flex items-center gap-3' }, [
-          el('div', { style: 'color: var(--text-primary);' }, [iconWhatsApp(30)]),
-          el('h3', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'contactWaTitle')]),
-        ]),
-        el('p', { class: 'text-sm sm:text-base', style: 'color: var(--text-secondary);' }, [
-          t(lang, 'contactWaDesc'),
-        ]),
-        el('div', { class: 'mt-auto pt-1' }, [
-          el(
-            'a',
-            {
-              href: buildWhatsAppHref(),
-              target: '_blank',
-              rel: 'noopener noreferrer',
-              referrerpolicy: 'no-referrer',
-              class: 'km-btn km-btn-primary w-full sm:w-auto',
-              style: 'min-height: 44px; padding: 9px 18px;',
-            },
-            [iconWhatsApp(17), el('span', {}, [t(lang, 'contactWaBtn')])]
-          ),
-        ]),
-      ]),
-    ]);
-
-    return el(
-      'section',
-      { id: 'contact-section', class: 'km-contact-band km-scroll-section fx-below-fold' },
-      [el('div', { class: 'km-container' }, [headingWrap, cards])]
+        closeBtn,
+      ]
     );
+
+    const backdrop = el('div', { id: 'km-ios-sheet-root', class: 'km-sheet-backdrop' }, [sheet]);
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) {
+        state.showIosSheet = false;
+        renderIosSheet();
+      }
+    });
+    document.body.appendChild(backdrop);
+    closeBtn.focus();
   }
 
-  function buildAboutSection(): HTMLElement {
+  function renderInstallGuideSheet(): void {
+    const existing = document.getElementById('km-install-guide-root');
+    if (existing) existing.remove();
+    if (!state.showInstallGuide) return;
+
     const lang = state.lang;
+    const inIframe = (() => {
+      try {
+        return window.self !== window.top;
+      } catch {
+        return true;
+      }
+    })();
 
-    const headingWrap = el('div', { class: 'km-section-divider-title' }, [
-      el('h2', { class: 'text-2xl sm:text-3xl font-semibold text-center' }, [
-        t(lang, 'aboutTitle'),
-      ]),
+    const closeBtn = el('button', { type: 'button', class: 'km-btn km-btn-secondary w-full' }, [
+      t(lang, 'installGuideClose'),
     ]);
+    closeBtn.addEventListener('click', () => {
+      state.showInstallGuide = false;
+      renderInstallGuideSheet();
+    });
 
-    const whyBullets = (
-      ['aboutWhy1', 'aboutWhy2', 'aboutWhy3', 'aboutWhy4'] as const
-    ).map((k) => el('li', {}, [t(lang, k) as string]));
+    const openTabLink = inIframe
+      ? el(
+          'a',
+          {
+            href: getSafeSameOriginUrl(),
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            referrerpolicy: 'no-referrer',
+            class: 'km-btn km-btn-primary w-full',
+          },
+          [iconExternalLink(16), el('span', {}, [t(lang, 'installGuideOpenTab')])]
+        )
+      : null;
 
-    const cards = el('div', { class: 'grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 items-stretch' }, [
-      el('article', { class: 'km-card km-info-card' }, [
-        el('div', { class: 'km-info-icon-col' }, [createLogoImg(44)]),
-        el('div', { class: 'flex flex-col gap-2' }, [
-          el('h3', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'aboutWhyTitle')]),
-          el('ul', { class: 'list-disc pl-5 space-y-1.5 text-sm sm:text-base', style: 'color: var(--text-secondary);' }, whyBullets),
-          el('p', { class: 'text-sm mt-1', style: 'color: var(--text-secondary);' }, [
-            t(lang, 'aboutServingNote'),
+    const sheet = el(
+      'div',
+      { class: 'km-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'km-install-guide-title' },
+      [
+        el('div', { class: 'flex items-center justify-between gap-3 mb-2' }, [
+          el('h2', { id: 'km-install-guide-title', class: 'text-lg font-bold' }, [
+            t(lang, 'installGuideTitle'),
           ]),
+          (() => {
+            const xBtn = el(
+              'button',
+              { type: 'button', class: 'km-icon-btn', 'aria-label': t(lang, 'installGuideClose') },
+              [iconClose(18)]
+            );
+            xBtn.addEventListener('click', () => {
+              state.showInstallGuide = false;
+              renderInstallGuideSheet();
+            });
+            return xBtn;
+          })(),
         ]),
-      ]),
-      el('article', { class: 'km-card km-info-card' }, [
-        el('div', { class: 'km-info-icon-col' }, [iconDocumentSeal(42)]),
-        el('div', { class: 'flex flex-col gap-2.5' }, [
-          el('h3', { class: 'text-lg sm:text-xl font-semibold' }, [t(lang, 'aboutLegalTitle')]),
-          el('ul', { class: 'list-disc pl-5 space-y-2 text-sm sm:text-base' }, [
-            el('li', {}, [
-              el('a', { href: '#/terms', class: 'underline underline-offset-4 font-medium', style: 'color: var(--text-primary);' }, [
-                t(lang, 'footerTerms'),
-              ]),
-            ]),
-            el('li', {}, [
-              el('a', { href: '#/privacy', class: 'underline underline-offset-4 font-medium', style: 'color: var(--text-primary);' }, [
-                t(lang, 'footerPrivacy'),
-              ]),
-            ]),
-            el('li', { style: 'color: var(--text-secondary);' }, [t(lang, 'aboutPolicyBooking')]),
-          ]),
+        el('div', { class: 'km-scroll-inner space-y-2 text-sm' }, [
+          el('p', { style: 'color: var(--text-secondary);' }, [t(lang, 'installGuideDesc')]),
+          el('p', {}, [t(lang, 'installGuideStep1')]),
+          el('p', {}, [t(lang, 'installGuideStep2')]),
+          inIframe ? el('p', { class: 'km-soft-note' }, [t(lang, 'installGuideIframeNote')]) : null,
         ]),
-      ]),
-    ]);
-
-    return el(
-      'section',
-      { id: 'about-section', class: 'km-container km-scroll-section py-6 sm:py-8 fx-below-fold' },
-      [headingWrap, cards]
+        el('div', { class: 'flex flex-col gap-2 mt-4' }, [openTabLink, closeBtn]),
+      ]
     );
+
+    const backdrop = el('div', { id: 'km-install-guide-root', class: 'km-sheet-backdrop' }, [sheet]);
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) {
+        state.showInstallGuide = false;
+        renderInstallGuideSheet();
+      }
+    });
+    document.body.appendChild(backdrop);
+    closeBtn.focus();
   }
 
-  function setupLandingScrollSpy(): (() => void) | null {
-    const sections: Array<{ id: string; route: 'home' | 'about' | 'contact' }> = [
-      { id: 'home-section', route: 'home' },
-      { id: 'about-section', route: 'about' },
-      { id: 'contact-section', route: 'contact' },
-    ];
-    const nodes = sections
-      .map((s) => ({ route: s.route, el: document.getElementById(s.id) }))
-      .filter((item): item is { route: 'home' | 'about' | 'contact'; el: HTMLElement } => Boolean(item.el));
-    if (nodes.length === 0) return null;
-
-    let rafId = 0;
-    const updateActiveFromScroll = () => {
-      rafId = 0;
-      const scrollBottom = window.scrollY + window.innerHeight;
-      const docHeight = document.documentElement.scrollHeight;
-      if (scrollBottom >= docHeight - 60) {
-        setActiveNavRoute('contact');
-        return;
-      }
-      const anchorY = 160;
-      let current: 'home' | 'about' | 'contact' = 'home';
-      for (const item of nodes) {
-        const rect = item.el.getBoundingClientRect();
-        if (rect.top <= anchorY) {
-          current = item.route;
-        }
-      }
-      setActiveNavRoute(current);
-    };
-
-    const onScroll = () => {
-      if (!rafId) {
-        rafId = window.requestAnimationFrame(updateActiveFromScroll);
-      }
-    };
-
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      if (rafId) window.cancelAnimationFrame(rafId);
-    };
-  }
-
-  function render(isRouteTransition = false): void {
+  /* ============================================================================
+   * MASTER RENDER
+   * ============================================================================ */
+  function render(animateSection = false): void {
     if (activeRouteCleanup) {
       activeRouteCleanup();
       activeRouteCleanup = null;
@@ -3453,121 +2985,106 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
 
     const route = parseRoute();
     const rawHash = window.location.hash || '#/';
-    if (route.name === 'home' && rawHash !== '#/' && rawHash !== '#' && rawHash !== '') {
-      // Unknown route or unknown service redirects to home
+    if (route.name === 'section' && route.section === 'home' && rawHash !== '#/' && rawHash !== '#' && rawHash !== '' && rawHash !== '#/home') {
+      // Unknown or neutralized routes redirect cleanly to Home
       window.location.replace('#/');
       return;
     }
 
     document.documentElement.setAttribute('lang', state.lang);
 
-    const isLandingPage =
-      route.name === 'home' || route.name === 'about' || route.name === 'contact';
-    const wasLandingPage =
-      lastRenderedRoute === 'home' || lastRenderedRoute === 'about' || lastRenderedRoute === 'contact';
+    if (route.name === 'section') {
+      state.activeSection = route.section;
+      saveSection(route.section);
+    } else if (route.name === 'legal') {
+      state.activeSection = 'about';
+      state.aboutTab = 'whyLegal';
+      saveSection('about');
+    }
+
+    const shouldAnimate = animateSection && lastAnimatedSection !== state.activeSection;
+    lastAnimatedSection = state.activeSection;
 
     const skip = el('a', { href: '#main-content', class: 'skip-link' }, [t(state.lang, 'skipToContent')]);
-    const header = renderHeader(route.name);
     const banners = renderBanners();
-    const main = el('main', {
-      id: 'main-content',
-      tabindex: '-1',
-      class:
-        isRouteTransition && !(isLandingPage && wasLandingPage) && lastRenderedRoute !== route.name
-          ? 'fx-route-enter'
-          : '',
-    });
+    const stage = el('main', { id: 'main-content', tabindex: '-1', class: 'km-module-stage' });
 
-    if (isLandingPage) {
-      renderHome(main);
-    } else if (route.name === 'book') {
-      renderBookingForm(main, route.service);
-    } else if (route.name === 'done') {
-      renderDone(main);
-    } else if (route.name === 'privacy') {
-      renderLegal(main, 'privacy');
+    if (state.activeSection === 'contact') {
+      stage.appendChild(buildContactView(shouldAnimate));
+    } else if (state.activeSection === 'about') {
+      stage.appendChild(buildAboutView(shouldAnimate));
     } else {
-      renderLegal(main, 'terms');
+      stage.appendChild(buildHomeView(shouldAnimate));
     }
 
-    const footer = renderFooter();
+    const hasFullOverlay =
+      route.name === 'book' ||
+      route.name === 'done' ||
+      route.name === 'legal' ||
+      Boolean(state.activeLegalModal) ||
+      state.showMapModal;
 
-    // E12: Floating WhatsApp button on Home & Confirmation ONLY (never on booking form or legal)
-    let floatingWa: HTMLAnchorElement | null = null;
-    if (isLandingPage || route.name === 'done') {
-      const savedDone = route.name === 'done' ? loadLastBooking() : null;
-      const waPrefill = savedDone
-        ? t(state.lang, 'doneWhatsappPrefill', { id: savedDone.bookingId })
-        : undefined;
-      floatingWa = el(
-        'a',
-        {
-          href: buildWhatsAppHref(waPrefill),
-          target: '_blank',
-          rel: 'noopener noreferrer',
-          referrerpolicy: 'no-referrer',
-          class: 'fx-wa-float fx-observe-anim',
-          'aria-label': t(state.lang, 'waFloatAria'),
-        },
-        [iconWhatsApp(22), el('span', {}, [t(state.lang, 'whatsappLabel')])]
-      );
+    const frameChildren: (HTMLElement | null)[] = [skip, banners, stage];
+
+    if (route.name === 'book') {
+      frameChildren.push(buildBookingWizardOverlay(route.service));
+    } else if (route.name === 'done') {
+      frameChildren.push(buildDoneOverlay());
+    } else if (route.name === 'legal') {
+      frameChildren.push(buildLegalOverlay(route.doc, true));
+    } else if (state.activeLegalModal) {
+      frameChildren.push(buildLegalOverlay(state.activeLegalModal, false));
+    } else if (state.showMapModal) {
+      frameChildren.push(buildServiceAreaOverlay());
+    } else if (state.showSidebar) {
+      frameChildren.push(buildSidebarDrawer());
     }
 
-    const nodesToMount: HTMLElement[] = [skip, header, banners, main, footer];
-    if (floatingWa) nodesToMount.push(floatingWa);
+    const appFrame = el('div', { class: 'km-app-frame' }, frameChildren);
+    const rootChildren: HTMLElement[] = [appFrame];
+    if (!hasFullOverlay) {
+      rootChildren.push(renderFloatingNavbar(state.activeSection));
+    }
+    root.replaceChildren(...rootChildren);
 
-    root.replaceChildren(...nodesToMount);
     renderIosSheet();
     renderInstallGuideSheet();
     renderToast();
 
-    const shouldScrollLanding = isRouteTransition || !wasLandingPage;
-    lastRenderedRoute = route.name;
-
-    if (isLandingPage) {
-      activeRouteCleanup = setupLandingScrollSpy();
-      if (shouldScrollLanding) {
-        if (route.name === 'about' || route.name === 'contact') {
-          requestAnimationFrame(() => {
-            scrollToLandingSection(route.name, isRouteTransition ? 'smooth' : 'auto');
-          });
-        } else if (isRouteTransition) {
-          window.scrollTo({ top: 0, behavior: 'auto' });
-        }
-      }
-    } else {
-      const pageHeading = document.getElementById('page-heading');
-      if (pageHeading && isRouteTransition) {
-        pageHeading.focus({ preventScroll: true });
-      }
-      if (isRouteTransition) {
-        window.scrollTo({ top: 0, behavior: 'auto' });
-      }
-    }
-
-    window.dispatchEvent(new CustomEvent('km:rendered', { detail: { route: route.name } }));
+    window.dispatchEvent(
+      new CustomEvent('km:rendered', {
+        detail: { route: route.name === 'section' ? state.activeSection : route.name },
+      })
+    );
   }
 
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && state.mobileMenuOpen) {
-      state.mobileMenuOpen = false;
-      render(false);
-    }
-  });
-
-  document.addEventListener('click', (e) => {
-    if (!state.mobileMenuOpen) return;
-    const headerEl = root.querySelector('header.km-header');
-    if (headerEl && e.target instanceof Node && !headerEl.contains(e.target)) {
-      state.mobileMenuOpen = false;
-      render(false);
+    if (e.key === 'Escape') {
+      if (state.showSidebar) {
+        state.showSidebar = false;
+        render(false);
+      } else if (state.activeLegalModal) {
+        state.activeLegalModal = null;
+        render(false);
+      } else if (state.showMapModal) {
+        state.showMapModal = false;
+        render(false);
+      }
     }
   });
 
   window.addEventListener('hashchange', () => {
-    state.mobileMenuOpen = false;
-    runWithViewTransition(() => render(true));
+    const r = parseRoute();
+    state.showSidebar = false;
+    if (r.name === 'section') {
+      state.activeSection = r.section;
+      state.activeLegalModal = null;
+      state.showMapModal = false;
+      saveSection(r.section);
+    }
+    render(true);
   });
+
   render(false);
 
   return {

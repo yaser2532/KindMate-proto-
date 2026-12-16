@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kindmate-v11';
+const CACHE_NAME = 'kindmate-v21';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -16,7 +16,7 @@ const CORE_ASSETS = [
   './assets/logo.svg',
   './assets/hero-poster.svg',
   './assets/explainer-poster.svg',
-  './assets/aistudio/Logo_without_background_4a57a5d8.png',
+  './assets/aistudio/Name_without_background_32741f78.png',
 ];
 
 self.addEventListener('install', (event) => {

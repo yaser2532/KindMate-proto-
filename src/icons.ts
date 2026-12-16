@@ -10,6 +10,7 @@
  *   - iconSun, iconMoon, iconWhatsApp, iconPhone, iconCheckCircle
  *   - iconAlertTriangle, iconArrowRight, iconCamera, iconCopy, iconClose
  *   - iconMenu, iconHome, iconInfo, iconDownload, iconHeadset, iconMail, iconDocumentSeal
+ *   - iconTarget, iconKmMonogram, iconArrowLeft, iconChevronRight
  *   - iconMapPin, iconLocate, iconExternalLink, iconRefresh, iconValidCheck
  *   - hero3dSceneSvg, serviceIllustrationSvg, serviceSimpleIconSvg, vaniyambadiStaticMapSvg, claySpriteSvg, clayIconUse
  */
@@ -73,24 +74,25 @@ export function iconMoon(size = 20): SVGSVGElement {
 export function iconWhatsApp(size = 20): SVGSVGElement {
   const svg = createSvg(size, size);
   addEl(svg, 'path', {
-    d: 'M20 11.5a8.5 8.5 0 0 1-12.4 7.5L3 20l1.1-4.3A8.5 8.5 0 1 1 20 11.5Z',
+    d: 'M12 2.5a9.5 9.5 0 0 0-8.18 14.32L2.7 21.3l4.6-1.08A9.5 9.5 0 1 0 12 2.5Z',
     stroke: 'currentColor',
-    'stroke-width': '2',
+    'stroke-width': '1.9',
     'stroke-linecap': 'round',
     'stroke-linejoin': 'round',
   });
   addEl(svg, 'path', {
-    d: 'M9.3 8.8c.2-.4.4-.4.6-.4h.5c.2 0 .4.1.5.4l.7 1.6c.1.2 0 .4-.1.6l-.4.5c-.1.1-.1.3 0 .4.5.9 1.2 1.6 2.1 2.1.1.1.3.1.4 0l.5-.4c.2-.1.4-.2.6-.1l1.6.7c.3.1.4.3.4.5v.5c0 .3-.2.6-.5.8-.5.3-1.2.4-2 .2-1.8-.5-3.9-2.2-4.8-4.2-.4-.8-.3-1.5.1-2.2Z',
+    d: 'M9.15 7.9c-.22 0-.52.08-.79.38-.27.3-.95.92-.95 2.24s.97 2.6 1.11 2.78c.14.18 1.88 2.98 4.62 4.06 2.28.9 2.74.72 3.24.67.5-.05 1.59-.65 1.81-1.27.22-.62.22-1.15.16-1.27-.07-.11-.25-.18-.52-.32-.27-.14-1.59-.78-1.84-.87-.25-.09-.43-.14-.61.14-.18.27-.7.87-.86 1.05-.16.18-.32.2-.59.07-.27-.14-1.14-.42-2.18-1.35-.81-.72-1.35-1.61-1.51-1.88-.16-.27-.02-.42.12-.55.12-.12.27-.32.41-.48.14-.16.18-.27.27-.45.09-.18.05-.34-.02-.48-.07-.14-.59-1.46-.83-1.99-.21-.48-.44-.44-.61-.45Z',
     fill: 'currentColor',
   });
   return svg;
 }
 
-export function iconPhone(size = 20): SVGSVGElement {
+export function iconPhone(size = 20, filled = false): SVGSVGElement {
   const svg = createSvg(size, size);
   addEl(svg, 'path', {
     d: 'M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92Z',
     stroke: 'currentColor',
+    fill: filled ? 'currentColor' : 'none',
     'stroke-width': '2',
     'stroke-linecap': 'round',
     'stroke-linejoin': 'round',
@@ -170,23 +172,102 @@ export function iconMenu(size = 20): SVGSVGElement {
   return svg;
 }
 
-export function iconHome(size = 18): SVGSVGElement {
+export function iconHome(size = 18, filled = false): SVGSVGElement {
   const svg = createSvg(size, size);
+  if (filled) {
+    addEl(svg, 'path', {
+      d: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1v-9.5Z',
+      fill: 'currentColor',
+      stroke: 'currentColor',
+      'stroke-width': '1.6',
+      'stroke-linejoin': 'round',
+    });
+  } else {
+    addEl(svg, 'path', {
+      d: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-9.5Z',
+      stroke: 'currentColor',
+      'stroke-width': '2',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+    });
+  }
+  return svg;
+}
+
+export function iconInfo(size = 18, filled = false): SVGSVGElement {
+  const svg = createSvg(size, size);
+  if (filled) {
+    addEl(svg, 'circle', { cx: '12', cy: '12', r: '9.5', fill: 'currentColor' });
+    addEl(svg, 'line', {
+      x1: '12',
+      y1: '11',
+      x2: '12',
+      y2: '16.5',
+      stroke: 'var(--btn-primary-bg, #4A1E0B)',
+      'stroke-width': '2.2',
+      'stroke-linecap': 'round',
+    });
+    addEl(svg, 'circle', { cx: '12', cy: '7.8', r: '1.2', fill: 'var(--btn-primary-bg, #4A1E0B)' });
+  } else {
+    addEl(svg, 'circle', { cx: '12', cy: '12', r: '9', stroke: 'currentColor', 'stroke-width': '2' });
+    addEl(svg, 'line', { x1: '12', y1: '11', x2: '12', y2: '16', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
+    addEl(svg, 'circle', { cx: '12', cy: '8', r: '1.1', fill: 'currentColor' });
+  }
+  return svg;
+}
+
+export function iconArrowLeft(size = 18): SVGSVGElement {
+  const svg = createSvg(size, size);
+  addEl(svg, 'line', { x1: '19', y1: '12', x2: '5', y2: '12', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
+  addEl(svg, 'path', { d: 'm12 19-7-7 7-7', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  return svg;
+}
+
+export function iconChevronRight(size = 18): SVGSVGElement {
+  const svg = createSvg(size, size);
+  addEl(svg, 'path', { d: 'm9 6 6 6-6 6', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  return svg;
+}
+
+export function iconTarget(size = 42): SVGSVGElement {
+  const svg = createSvg(size, size, '0 0 48 48');
+  addEl(svg, 'circle', { cx: '24', cy: '24', r: '18', stroke: 'currentColor', 'stroke-width': '2.8' });
+  addEl(svg, 'circle', { cx: '24', cy: '24', r: '11.5', stroke: 'var(--gold-copper, #C98A4B)', 'stroke-width': '2.8' });
+  addEl(svg, 'circle', { cx: '24', cy: '24', r: '5', fill: 'currentColor' });
   addEl(svg, 'path', {
-    d: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-9.5Z',
+    d: 'm26 22 13-13M34 9h5v5',
     stroke: 'currentColor',
-    'stroke-width': '2',
+    'stroke-width': '2.4',
     'stroke-linecap': 'round',
     'stroke-linejoin': 'round',
   });
   return svg;
 }
 
-export function iconInfo(size = 18): SVGSVGElement {
-  const svg = createSvg(size, size);
-  addEl(svg, 'circle', { cx: '12', cy: '12', r: '9', stroke: 'currentColor', 'stroke-width': '2' });
-  addEl(svg, 'line', { x1: '12', y1: '11', x2: '12', y2: '16', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
-  addEl(svg, 'circle', { cx: '12', cy: '8', r: '1.1', fill: 'currentColor' });
+export function iconKmMonogram(size = 44): SVGSVGElement {
+  const svg = createSvg(size, size, '0 0 48 48');
+  addEl(svg, 'rect', {
+    x: '4',
+    y: '4',
+    width: '40',
+    height: '40',
+    rx: '14',
+    fill: 'currentColor',
+    opacity: '0.10',
+    stroke: 'var(--gold-copper, #C98A4B)',
+    'stroke-width': '2',
+  });
+  const txt = addEl(svg, 'text', {
+    x: '24',
+    y: '30',
+    'text-anchor': 'middle',
+    fill: 'currentColor',
+    'font-family': "'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif",
+    'font-size': '17',
+    'font-weight': '800',
+    'letter-spacing': '-0.5',
+  });
+  txt.textContent = 'KM';
   return svg;
 }
 

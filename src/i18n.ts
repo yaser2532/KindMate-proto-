@@ -37,6 +37,9 @@ export const EN_STRINGS = {
   navThemeLight: 'Light mode',
   navThemeDark: 'Dark mode',
   navQuickSupport: 'Quick support',
+  menuThemeLabel: 'Appearance',
+  menuAreaSub: 'Vaniyambadi (~{km} km)',
+  menuInstallSub: 'Add to home screen',
 
   offlineBanner: 'You are offline. You can browse, but you need internet to book.',
   updateBannerText: 'A new version of KindMate is ready.',
@@ -65,6 +68,8 @@ export const EN_STRINGS = {
 
   // Home
   heroHeadline: 'Reliable Help for Your Home.',
+  heroHeadlinePart1: 'Your Trusted',
+  heroHeadlineAccent: 'Home Service Partner',
   heroSubtitle: 'Book trusted home-service professionals for your everyday household needs.',
   heroCta: 'Explore Our Services',
   heroAreaNote: 'Serving households in Vaniyambadi',
@@ -74,6 +79,7 @@ export const EN_STRINGS = {
   chipElectrical: 'Electrical',
   chipWeCallYou: 'We call you',
   marqueeText: 'Plumbing  ·  Electrical  ·  Vaniyambadi  ·  We call you back',
+  homeServiceAreaBtn: 'Service Area',
 
   servicesHeading: 'Available Services',
   servicesSubheading: 'Choose a service to send a request. Our team calls you to confirm.',
@@ -131,6 +137,10 @@ export const EN_STRINGS = {
   clearFormDoneToast: 'Form cleared.',
   requiredTag: 'Required',
   optionalTag: 'Optional',
+  wizardBackBtn: 'Back',
+  wizardNextBtn: 'Next',
+  wizardStepOf: 'Step {current} of {total}',
+  wizardCloseAria: 'Back to services',
 
   section1Title: '1. Your Details',
   section2Title: '2. Problem Details',
@@ -281,6 +291,16 @@ export const EN_STRINGS = {
 
   // About Us (#/about)
   aboutTitle: 'About Us',
+  aboutTabOverview: 'Overview',
+  aboutTabMission: 'Mission',
+  aboutTabWhy: 'Why Us',
+  aboutTabLegal: 'Legal',
+  aboutTabOverviewMission: 'About & Mission',
+  aboutTabWhyLegal: 'Why Us & Legal',
+  aboutUsCardTitle: 'About Us',
+  aboutPlatformDesc: 'KindMate connects households in Vaniyambadi with trusted local plumbing and electrical technicians through simple call-confirmed requests — no account or upfront payment needed.',
+  aboutMissionTitle: 'Our Mission',
+  aboutMissionBody: 'To make everyday home maintenance effortless, transparent, and dependable for every household — backed by prompt phone support and verified local professionals.',
   aboutWhyTitle: 'Why KindMate',
   aboutWhy1: 'Easy service booking',
   aboutWhy2: 'Convenient customer support',
@@ -289,8 +309,9 @@ export const EN_STRINGS = {
   aboutServingNote: 'Serving households across Vaniyambadi with plumbing and electrical support — no account or online payment required.',
   aboutLegalTitle: 'Legal & Information',
   aboutPolicyBooking: 'Booking & Cancellation Policy — Call or WhatsApp anytime with your booking ID to reschedule or cancel.',
+  footerRefund: 'Refund & Cancellation Policy',
 
-  // Legal pages
+  // Legal pages & modals
   draftBanner: 'DRAFT — To be reviewed by a lawyer before launch.',
   backHome: 'Back to Home',
   privacyTitle: 'Privacy Policy',
@@ -354,6 +375,27 @@ export const EN_STRINGS = {
       body: 'KindMate acts as a managed service coordinator connecting households with local technicians. While we take care in coordinating reliable help, KindMate is not liable for indirect losses, delays caused by circumstances beyond reasonable control, or issues arising from inaccurate information provided in the request.',
     },
   ],
+
+  refundTitle: 'Refund & Cancellation Policy',
+  refundIntro: 'Clear rules for cancelling, rescheduling, or handling service charges on KindMate requests.',
+  refundSections: [
+    {
+      heading: '1. Free Request Cancellation Before Dispatch',
+      body: 'Submitting a booking request on KindMate does not charge your card or wallet. You may cancel or reschedule free of charge anytime before a technician is dispatched by calling or messaging us on WhatsApp with your booking reference ID.',
+    },
+    {
+      heading: '2. On-Site Inspection & Payment Terms',
+      body: 'No payments are processed on this website. All service or inspection estimates are shared clearly with you before work begins, and payments are settled directly only for confirmed and completed work.',
+    },
+    {
+      heading: '3. Rescheduling & No-Show Adjustments',
+      body: 'If you need to change your preferred visit window, contact our support desk in advance and we will gladly re-coordinate a convenient time slot with the technician.',
+    },
+    {
+      heading: '4. Resolution & Support Assistance',
+      body: 'If you have any concern regarding work quality or charges agreed during a visit, reach out within 48 hours via Customer Support or WhatsApp with your booking ID so our team can review and resolve it promptly.',
+    },
+  ],
 } as const;
 
 /* ============================================================================
@@ -382,6 +424,9 @@ export const TA_STRINGS: { [K in keyof typeof EN_STRINGS]: typeof EN_STRINGS[K] 
   navThemeLight: 'வெளிச்ச தோற்றம்',
   navThemeDark: 'இருள் தோற்றம்',
   navQuickSupport: 'விரைவு உதவி',
+  menuThemeLabel: 'தோற்றம்',
+  menuAreaSub: 'வாணியம்பாடி (~{km} கி.மீ)',
+  menuInstallSub: 'முகப்புத் திரையில் சேர்க்க',
 
   offlineBanner: 'இப்போது இணையம் இல்லை. பக்கங்களைப் பார்க்கலாம், ஆனால் booking செய்ய இணையம் தேவை.',
   updateBannerText: 'KindMate செயலியின் புதிய பதிப்பு தயாராக உள்ளது.',
@@ -411,6 +456,8 @@ export const TA_STRINGS: { [K in keyof typeof EN_STRINGS]: typeof EN_STRINGS[K] 
 
   // Home
   heroHeadline: 'உங்கள் வீட்டு வேலைகளுக்கு நம்பகமான உதவி.',
+  heroHeadlinePart1: 'உங்கள் நம்பகமான',
+  heroHeadlineAccent: 'வீட்டுச் சேவைத் துணை',
   heroSubtitle: 'தினசரி வீட்டுத் தேவைகளுக்கு நம்பகமான தொழில்நுட்ப வல்லுநர்களை எளிதாக பதிவு செய்யுங்கள்.',
   heroCta: 'சேவைகளைப் பார்க்கவும்',
   heroAreaNote: 'தற்போது வாணியம்பாடி பகுதியில் சேவை அளிக்கப்படுகிறது',
@@ -421,6 +468,7 @@ export const TA_STRINGS: { [K in keyof typeof EN_STRINGS]: typeof EN_STRINGS[K] 
   chipElectrical: 'எலக்ட்ரிக்கல்',
   chipWeCallYou: 'நாங்கள் அழைப்போம்',
   marqueeText: 'பிளம்பிங்  ·  எலக்ட்ரிக்கல்  ·  வாணியம்பாடி  ·  நாங்கள் அழைத்துப் பேசுவோம்',
+  homeServiceAreaBtn: 'சேவைப் பகுதி',
 
   servicesHeading: 'கிடைக்கும் சேவைகள்',
   servicesSubheading: 'தேவையான சேவையைத் தேர்ந்தெடுத்து விண்ணப்பம் அனுப்புங்கள். எங்கள் குழு அழைத்து உறுதி செய்யும்.',
@@ -480,6 +528,10 @@ export const TA_STRINGS: { [K in keyof typeof EN_STRINGS]: typeof EN_STRINGS[K] 
   clearFormDoneToast: 'படிவ விவரங்கள் அழிக்கப்பட்டன.',
   requiredTag: 'கட்டாயம்',
   optionalTag: 'விருப்பம்',
+  wizardBackBtn: 'பின்னே',
+  wizardNextBtn: 'அடுத்தது',
+  wizardStepOf: 'படி {current} / {total}',
+  wizardCloseAria: 'சேவைகளுக்குத் திரும்பு',
 
   section1Title: '1. உங்கள் விவரங்கள்',
   section2Title: '2. பிரச்சனை விவரம்',
@@ -633,6 +685,16 @@ export const TA_STRINGS: { [K in keyof typeof EN_STRINGS]: typeof EN_STRINGS[K] 
 
   // About Us (#/about)
   aboutTitle: 'எங்களைப் பற்றி',
+  aboutTabOverview: 'சுருக்கம்',
+  aboutTabMission: 'நோக்கம்',
+  aboutTabWhy: 'ஏன் நாங்கள்',
+  aboutTabLegal: 'சட்ட விவரம்',
+  aboutTabOverviewMission: 'பற்றி & நோக்கம்',
+  aboutTabWhyLegal: 'சிறப்பு & சட்டம்',
+  aboutUsCardTitle: 'எங்களைப் பற்றி',
+  aboutPlatformDesc: 'கணக்கு உருவாக்கமோ முன்பணமோ இல்லாமல், எளிய தொலைபேசி உறுதிப்படுத்தலுடன் வாணியம்பாடி இல்லங்களுக்கு நம்பகமான பிளம்பிங் மற்றும் எலக்ட்ரிக்கல் வல்லுநர்களை KindMate இணைக்கிறது.',
+  aboutMissionTitle: 'எங்கள் நோக்கம்',
+  aboutMissionBody: 'ஒவ்வொரு வீட்டிற்கும் அன்றாட பராமரிப்புப் பணிகளை எளிதாகவும், வெளிப்படையாகவும், நம்பகமாகவும் மாற்றுவதே எங்கள் நோக்கம் — விரைவான தொலைபேசி உதவி மற்றும் தகுந்த உள்ளூர் வல்லுநர்களுடன்.',
   aboutWhyTitle: 'ஏன் KindMate?',
   aboutWhy1: 'எளிதான சேவை பதிவு',
   aboutWhy2: 'வசதியான வாடிக்கையாளர் உதவி',
@@ -641,8 +703,9 @@ export const TA_STRINGS: { [K in keyof typeof EN_STRINGS]: typeof EN_STRINGS[K] 
   aboutServingNote: 'கணக்கு உருவாக்கமோ ஆன்லைன் கட்டணமோ இல்லாமல் வாணியம்பாடி இல்லங்களுக்கு பிளம்பிங் மற்றும் எலக்ட்ரிக்கல் சேவை.',
   aboutLegalTitle: 'சட்ட மற்றும் தகவல் விவரங்கள்',
   aboutPolicyBooking: 'பதிவு மற்றும் ரத்து கொள்கை — நேரத்தை மாற்ற அல்லது ரத்து செய்ய உங்கள் booking எண்ணுடன் அழைக்கவும் அல்லது WhatsApp செய்யவும்.',
+  footerRefund: 'ரத்து மற்றும் பணத் திரும்பப் பெறும் கொள்கை',
 
-  // Legal pages
+  // Legal pages & modals
   draftBanner: 'வரைவு (DRAFT) — வெளியீட்டிற்கு முன் வழக்கறிஞரால் சரிபார்க்கப்பட வேண்டும்.',
   backHome: 'முகப்புக்குத் திரும்பு',
   privacyTitle: 'தனியுரிமைக் கொள்கை (Privacy Policy)',
@@ -704,6 +767,27 @@ export const TA_STRINGS: { [K in keyof typeof EN_STRINGS]: typeof EN_STRINGS[K] 
     {
       heading: '6. பொறுப்பு வரம்பு',
       body: 'KindMate வாடிக்கையாளர்களையும் உள்ளூர் தொழில்நுட்ப வல்லுநர்களையும் இணைக்கும் சேவை ஒருங்கிணைப்பாளர் ஆகும். தவிர்க்க முடியாத தாமதங்கள் அல்லது தவறான தகவல்களால் ஏற்படும் இழப்புகளுக்கு KindMate பொறுப்பாகாது.',
+    },
+  ],
+
+  refundTitle: 'ரத்து மற்றும் பணத் திரும்பப் பெறும் கொள்கை',
+  refundIntro: 'KindMate சேவை பதிவுகளை ரத்து செய்தல், நேரத்தை மாற்றுதல் மற்றும் கட்டண விதிகள்.',
+  refundSections: [
+    {
+      heading: '1. பணிக்கு அனுப்பும் முன் இலவச ரத்து',
+      body: 'KindMate இணையதளத்தில் பதிவு செய்யும்போது எந்தக் கட்டணமும் வசூலிக்கப்படுவதில்லை. Technician புறப்படுவதற்கு முன் எப்போது வேண்டுமானாலும் உங்கள் booking எண்ணுடன் அழைத்து அல்லது WhatsApp மூலம் இலவசமாக ரத்து செய்யலாம் அல்லது நேரத்தை மாற்றலாம்.',
+    },
+    {
+      heading: '2. நேரடிப் பார்வை மற்றும் கட்டண முறை',
+      body: 'இந்தத் தளத்தில் ஆன்லைன் கட்டணம் பெறப்படுவதில்லை. வேலை தொடங்குவதற்கு முன் மதிப்பீட்டுக் கட்டணம் தெளிவாகத் தெரிவிக்கப்படும்.',
+    },
+    {
+      heading: '3. நேர மாற்றம்',
+      body: 'வருகை நேரத்தை மாற்ற வேண்டுமானால் முன்கூட்டியே எங்கள் குழுவிடம் தெரிவித்தால் வசதியான வேறு நேரத்தை ஏற்பாடு செய்து தருவோம்.',
+    },
+    {
+      heading: '4. உதவி மற்றும் தீர்வு',
+      body: 'சேவை தரம் அல்லது கட்டணம் தொடர்பாக ஏதேனும் சந்தேகம் இருந்தால் 48 மணி நேரத்திற்குள் உங்கள் booking எண்ணுடன் அழைக்கவும் அல்லது WhatsApp செய்யவும்.',
     },
   ],
 };

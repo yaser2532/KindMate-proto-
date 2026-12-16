@@ -27,6 +27,7 @@ export const CONFIG = {
 
   // TODO: Replace with KindMate official support phone number
   CALL_NUMBER: '+919999999999',
+  SUPPORT_PHONE: '+919999999999',
 
   // TODO: Replace with KindMate official support email address
   SUPPORT_EMAIL: 'support@kindmate.in',
