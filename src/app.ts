@@ -951,13 +951,12 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
             iconBox,
             el('div', { class: 'w-full' }, [
               el('h3', { class: 'km-service-tile-title' }, [svc.name[lang]]),
-              el('p', { class: 'km-service-tile-desc' }, [svc.description[lang]]),
             ]),
             el(
               'span',
               {
                 class: 'km-btn km-btn-primary w-full',
-                style: 'min-height: 26px; padding: 3px 8px; margin-top: 2px; font-size: clamp(0.66rem, 2.2vw, 0.74rem); line-height: 1.1;',
+                style: 'min-height: 30px; padding: 4px 10px; margin-top: 2px; font-size: clamp(0.68rem, 2.2vw, 0.76rem); line-height: 1.15;',
               },
               [t(lang, 'selectServiceBtn')]
             ),
