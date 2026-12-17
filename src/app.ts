@@ -927,7 +927,6 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
         t(lang, 'heroHeadlinePart1'),
         el('span', { class: 'km-home-headline-accent' }, [t(lang, 'heroHeadlineAccent')]),
       ]),
-      el('p', { class: 'km-home-subtitle' }, [t(lang, 'heroSubtitle')]),
     ]);
 
     const servicesTitleDivider = el('div', { class: 'km-section-divider-title' }, [
@@ -957,8 +956,8 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
             el(
               'span',
               {
-                class: 'km-btn km-btn-primary w-full mt-2',
-                style: 'min-height: 38px; padding: 6px 8px; font-size: clamp(0.7rem, 2.3vw, 0.78rem); line-height: 1.15;',
+                class: 'km-btn km-btn-primary w-full',
+                style: 'min-height: 26px; padding: 3px 8px; margin-top: 2px; font-size: clamp(0.66rem, 2.2vw, 0.74rem); line-height: 1.1;',
               },
               [t(lang, 'selectServiceBtn')]
             ),
@@ -983,7 +982,7 @@ export function startApp(root: HTMLElement): { setWaitingSw: (sw: ServiceWorker)
     });
 
     const areaStrip = el('div', { class: 'km-home-area-bar' }, [
-      el('span', { class: 'truncate' }, [t(lang, 'heroAreaNote')]),
+      el('span', { class: 'min-w-0 leading-snug' }, [t(lang, 'heroAreaNote')]),
       areaMapBtn,
     ]);
 
